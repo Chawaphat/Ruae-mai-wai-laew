@@ -1,1 +1,129 @@
-# Ruae-mai-wai-laew
+# Personal Finance Tracker
+
+A personal-use web app for tracking income and expenses. You import a bank statement PDF (SCB savings
+statements are supported), review and categorize the transactions, and see them on a dashboard.
+
+- **Stack:** Next.js 16 (App Router, `src/`), React 19, TypeScript, Tailwind CSS 4, Supabase (Auth + Postgres with RLS), PDF.js, ECharts, Vitest.
+- **Privacy:** the PDF is read **in your browser**. The file and its password are never uploaded or stored. Only the transactions you confirm are saved, and Row Level Security makes them visible only to you.
+
+## Prerequisites
+
+- **Node.js 20.9 or newer** (required by Next.js 16). Developed and tested on Node 24 with npm 11.
+- **npm** (a `package-lock.json` is committed; use `npm ci` or `npm install`).
+- A **Supabase project** (free tier is fine).
+- A **Vercel** account for deployment (optional).
+
+## Local setup
+
+```bash
+git clone https://github.com/Chawaphat/Ruae-mai-wai-laew.git
+cd Ruae-mai-wai-laew
+npm install
+cp .env.example .env.local   # then fill in the two values below
+npm run dev                  # http://localhost:3000
+```
+
+`npm install` also runs the `postinstall` script, which copies the PDF.js worker into `public/` (see [PDF.js worker](#pdfjs-worker)).
+
+## Environment variables
+
+Set these in `.env.local` (local) or in your Vercel project settings (deployment):
+
+| Variable | Description |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Your project URL, e.g. `https://<project-ref>.supabase.co` |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | The project's **publishable** key (Dashboard → Project Settings → API Keys) |
+
+> **Security:** `NEXT_PUBLIC_*` variables are sent to the browser, so only the URL and the *publishable* key belong here.
+> **Never** use the `service_role` / secret key in this app. `.env.local` is git-ignored; never commit it.
+
+## Supabase configuration
+
+1. Create a project at [supabase.com](https://supabase.com).
+2. Copy the project URL and publishable key into `.env.local`.
+3. Apply the database migrations (next section).
+4. In **Authentication → Providers**, keep **Email** enabled. Decide whether to require email confirmation:
+   - If confirmation is **on**, sign-up shows "check your email", and you must confirm before signing in.
+   - If it is **off**, sign-up logs you in immediately.
+5. In **Authentication → URL Configuration**, set the **Site URL** to your deployed URL (and add `http://localhost:3000` as a redirect URL for local development).
+
+## Database migrations
+
+The schema lives in `supabase/migrations/`, applied in filename order:
+
+| Migration | Purpose |
+| --- | --- |
+| `…_create_core_tables.sql` | `profiles`, `categories`, `statement_imports`, `transactions`, constraints and indexes |
+| `…_new_user_defaults.sql` | Trigger that creates a profile and the default categories for every new user (`SECURITY DEFINER`, fixed `search_path`) |
+| `…_enable_rls_and_policies.sql` | Row Level Security and per-user policies on every table |
+| `…_revoke_rls_auto_enable_execute.sql` | Removes API access to a helper function |
+| `…_fk_indexes_and_import_rpc.sql` | Composite foreign-key indexes and the atomic `import_statement` function |
+
+Apply them to a **new** Supabase project with either method:
+
+- **Supabase CLI:** `supabase link --project-ref <project-ref>` then `supabase db push`.
+- **SQL editor:** run each file's contents in order in the Supabase dashboard.
+
+After changing the schema, regenerate the TypeScript types into `src/types/database.types.ts`
+(`supabase gen types typescript --project-id <project-ref>`), and run the Supabase security and performance advisors.
+
+## PDF.js worker
+
+PDF.js needs its worker file served from your own origin. `scripts/copy-pdf-worker.mjs` copies
+`node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs` to `public/pdf.worker.min.mjs`.
+
+- It runs automatically through the `postinstall` script in `package.json`, so a normal `npm install` / `npm ci` is enough locally.
+- The copied file is git-ignored (it is regenerated on every install).
+- **Vercel:** Vercel runs `npm install` during the build, which triggers `postinstall`, so no extra configuration is needed. Do not disable install scripts (for example with `--ignore-scripts` or `npm_config_ignore_scripts`) in the Vercel project, or the worker will be missing and imports will fail. If you must, set the Vercel **Install Command** to `npm install && node scripts/copy-pdf-worker.mjs`.
+
+## Scripts
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Start the dev server |
+| `npm run build` | Production build |
+| `npm start` | Serve the production build |
+| `npm run typecheck` | TypeScript check (`tsc --noEmit`) |
+| `npm run lint` | ESLint |
+| `npm test` | Unit tests (Vitest) |
+
+Tests that parse a real bank statement run only if a private fixture exists at `test/pdf/` (a PDF plus a `password.txt`
+file). `test/pdf/` is git-ignored; do not commit statements or passwords. Without it those tests are skipped and
+the synthetic-fixture tests still run.
+
+Before opening a PR or deploying, run: `npm run typecheck && npm run lint && npm test && npm run build`.
+
+## Deploying to Vercel
+
+1. Push the repository to GitHub.
+2. In Vercel, **Add New → Project** and import the repository. The Next.js preset is detected automatically.
+3. Under **Environment Variables**, add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` for Production (and Preview if wanted).
+4. Deploy. Build command `npm run build` and install command `npm install` are the defaults.
+5. In Supabase **Authentication → URL Configuration**, set the Site URL to the Vercel URL and add it to the redirect URLs.
+6. Open the deployed site, create an account, and import a statement.
+
+## Project structure
+
+```
+src/
+  app/            Routes: login, and (app)/ group → dashboard, import, transactions, categories, settings
+  components/     UI by feature (import, dashboard, transactions, categories, layout, ui)
+  hooks/          Client hooks (categories, current user)
+  lib/
+    db/           Supabase queries (categories, transactions, imports, profile)
+    pdf/          PDF.js extraction, password handling, SCB parser, parser registry
+    supabase/     Browser client, session refresh for the proxy, env config
+    utils/        Money (integer satang), dates, summaries, bulk categorization, duplicate detection
+    validation/   Zod schemas and statement balance/total consistency checks
+  proxy.ts        Protects private routes (redirects to /login)
+  types/          App types and generated database types
+supabase/migrations/   Database schema, RLS, functions
+scripts/               PDF.js worker copy
+```
+
+## Supported statements and limitations
+
+- Only **SCB savings account statements** are parsed today. Other banks can be added by implementing `BankStatementParser` and registering it in `src/lib/pdf/parser-registry.ts`.
+- Rows the parser cannot read are listed as warnings and excluded; you must acknowledge them before importing.
+- Transaction date and amount are not editable after import (they come from the statement); description, type and category are.
+- A category's type (income/expense) cannot be changed after creation.
