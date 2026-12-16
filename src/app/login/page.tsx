@@ -60,7 +60,7 @@ function LoginForm() {
   return (
     <Card className="w-full max-w-sm">
       <h1 className="text-xl font-semibold">{mode === "signin" ? "Sign in" : "Create account"}</h1>
-      <p className="mb-5 mt-1 text-sm text-muted">Personal Finance Tracker</p>
+      <p className="mb-5 mt-1 text-sm text-muted">ruae mai wai laew</p>
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
         <Field label="Email" htmlFor="email" error={errors.email?.message}>
           <Input id="email" type="email" autoComplete="email" {...register("email")} />

@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Personal Finance Tracker",
+  title: "ruae mai wai laew",
   description: "Import bank statements and track income and expenses.",
 };
 

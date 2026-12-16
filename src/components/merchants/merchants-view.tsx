@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Button, Card, EmptyState, Input, PageHeader, Select, Spinner } from "@/components/ui";
-import { Dialog } from "@/components/transactions/transactions-view";
+import { Dialog } from "@/components/ui/dialog";
 import { useCategories } from "@/hooks/use-categories";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { listMerchantTransactions, listMerchants, setAutoCategorize, updateMerchantCategory } from "@/lib/db/merchants";

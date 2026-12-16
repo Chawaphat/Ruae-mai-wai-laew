@@ -121,6 +121,7 @@ export async function updateTransaction(supabase: AppSupabaseClient, id: string,
     .eq("id", id);
   if (error) {
     if (error.code === "23503") throw new DbError("The category does not match the transaction type.", error.code);
+    if (error.code === "23514") throw new DbError("This transaction is part of a shared expense; its type cannot be changed.", error.code);
     throw new DbError("Could not update the transaction.", error.code);
   }
 }
@@ -139,7 +140,10 @@ export async function updateTransactionCategory(
 
 export async function deleteTransaction(supabase: AppSupabaseClient, id: string): Promise<void> {
   const { error } = await supabase.from("transactions").delete().eq("id", id);
-  if (error) throw new DbError("Could not delete the transaction.", error.code);
+  if (error) {
+    if (error.code === "23503") throw new DbError("This transaction is part of a shared expense. Delete the split first.", error.code);
+    throw new DbError("Could not delete the transaction.", error.code);
+  }
 }
 
 /** Existing rows in a date window, used to warn about overlapping imports. */

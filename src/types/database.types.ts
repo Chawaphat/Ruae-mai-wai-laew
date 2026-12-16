@@ -223,6 +223,150 @@ export type Database = {
           },
         ]
       }
+      contacts: {
+        Row: {
+          created_at: string
+          id: string
+          is_archived: boolean
+          name: string
+          note: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          is_archived?: boolean
+          name: string
+          note?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          is_archived?: boolean
+          name?: string
+          note?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      expense_settlements: {
+        Row: {
+          amount: number
+          created_at: string
+          expense_split_id: string
+          id: string
+          note: string | null
+          settled_on: string
+          transaction_id: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          amount: number
+          created_at?: string
+          expense_split_id: string
+          id?: string
+          note?: string | null
+          settled_on: string
+          transaction_id?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          amount?: number
+          created_at?: string
+          expense_split_id?: string
+          id?: string
+          note?: string | null
+          settled_on?: string
+          transaction_id?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      expense_splits: {
+        Row: {
+          contact_id: string | null
+          created_at: string
+          id: string
+          is_owner: boolean
+          participant_name_snapshot: string
+          shared_expense_id: string
+          share_amount: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          contact_id?: string | null
+          created_at?: string
+          id?: string
+          is_owner?: boolean
+          participant_name_snapshot: string
+          shared_expense_id: string
+          share_amount: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          contact_id?: string | null
+          created_at?: string
+          id?: string
+          is_owner?: boolean
+          participant_name_snapshot?: string
+          shared_expense_id?: string
+          share_amount?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      shared_expenses: {
+        Row: {
+          created_at: string
+          expense_date: string
+          id: string
+          note: string | null
+          split_method: string
+          title: string
+          total_amount: number
+          transaction_id: string
+          transaction_type: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          expense_date: string
+          id?: string
+          note?: string | null
+          split_method: string
+          title: string
+          total_amount: number
+          transaction_id: string
+          transaction_type?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          expense_date?: string
+          id?: string
+          note?: string | null
+          split_method?: string
+          title?: string
+          total_amount?: number
+          transaction_id?: string
+          transaction_type?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       merchant_summaries: {
@@ -251,14 +395,88 @@ export type Database = {
           },
         ]
       }
+      contact_balances: {
+        Row: {
+          contact_id: string | null
+          expense_count: number | null
+          outstanding: number | null
+          total_owed: number | null
+          total_paid: number | null
+          user_id: string | null
+        }
+        Relationships: []
+      }
+      expense_split_balances: {
+        Row: {
+          contact_id: string | null
+          is_owner: boolean | null
+          paid_amount: number | null
+          participant_name_snapshot: string | null
+          remaining_amount: number | null
+          share_amount: number | null
+          shared_expense_id: string | null
+          split_id: string | null
+          status: string | null
+          user_id: string | null
+        }
+        Relationships: []
+      }
+      shared_expense_summaries: {
+        Row: {
+          created_at: string | null
+          expense_date: string | null
+          external_total: number | null
+          id: string | null
+          note: string | null
+          outstanding: number | null
+          participant_count: number | null
+          personal_share: number | null
+          repaid_total: number | null
+          split_method: string | null
+          status: string | null
+          title: string | null
+          total_amount: number | null
+          transaction_id: string | null
+          updated_at: string | null
+          user_id: string | null
+        }
+        Relationships: []
+      }
+      transaction_report: {
+        Row: {
+          amount: number | null
+          category_id: string | null
+          id: string | null
+          personal_amount: number | null
+          reimbursed_amount: number | null
+          transaction_date: string | null
+          transaction_type: string | null
+          user_id: string | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
+      delete_shared_expense: {
+        Args: { p_shared_expense_id: string }
+        Returns: undefined
+      }
       import_statement: {
         Args: { p_import: Json; p_transactions: Json }
         Returns: string
       }
       merchant_key: { Args: { p_description: string }; Returns: string }
       refresh_merchants: { Args: { p_import_id?: string }; Returns: number }
+      save_shared_expense: {
+        Args: {
+          p_note: string
+          p_participants: Json
+          p_split_method: string
+          p_title: string
+          p_transaction_id: string
+        }
+        Returns: string
+      }
       update_merchant_category: {
         Args: {
           p_apply_to_transactions?: boolean

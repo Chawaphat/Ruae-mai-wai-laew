@@ -2,13 +2,15 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Alert, Card, EmptyState, Spinner } from "@/components/ui";
+import { Alert, Button, Card, EmptyState, Spinner } from "@/components/ui";
 import { PeriodSelector } from "@/components/ui/period-selector";
 import { EChart } from "./echart";
 import { useCategories } from "@/hooks/use-categories";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import { fetchSummaryRows, recentTransactions, type SummaryRow } from "@/lib/db/transactions";
-import { breakdownByCategory, monthlyTrend, summarize, type CategoryBreakdownItem } from "@/lib/utils/summary";
+import { recentTransactions } from "@/lib/db/transactions";
+import { fetchOutstandingSatang, fetchReportRows, fetchSettlements } from "@/lib/db/shared";
+import { buildReport, reimbursementsByMonth, toChartRows, type ReportRow, type ReportView } from "@/lib/shared/report";
+import { breakdownByCategory, monthlyTrend, type CategoryBreakdownItem } from "@/lib/utils/summary";
 import { formatDate, formatMonth } from "@/lib/utils/date";
 import { formatSatang, numericToSatang } from "@/lib/utils/money";
 import { categoryLabel } from "@/lib/utils/category-label";
@@ -66,8 +68,12 @@ export function DashboardView() {
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState<number | null>(now.getMonth() + 1);
   const { categories } = useCategories();
-  const [rows, setRows] = useState<SummaryRow[] | null>(null);
-  const [yearRows, setYearRows] = useState<SummaryRow[] | null>(null);
+  const [rows, setRows] = useState<ReportRow[] | null>(null);
+  const [yearRows, setYearRows] = useState<ReportRow[] | null>(null);
+  const [repayments, setRepayments] = useState<Array<{ amount: number; settled_on: string }>>([]);
+  const [yearRepayments, setYearRepayments] = useState<Array<{ amount: number; settled_on: string }>>([]);
+  const [outstanding, setOutstanding] = useState(0);
+  const [view, setView] = useState<ReportView>("net");
   const [recent, setRecent] = useState<TransactionRow[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,11 +83,21 @@ export function DashboardView() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setRows(null);
     setError(null);
-    Promise.all([fetchSummaryRows(supabase, year, month), fetchSummaryRows(supabase, year, null), recentTransactions(supabase)])
-      .then(([period, whole, latest]) => {
+    Promise.all([
+      fetchReportRows(supabase, year, month),
+      fetchReportRows(supabase, year, null),
+      fetchSettlements(supabase, year, month),
+      fetchSettlements(supabase, year, null),
+      fetchOutstandingSatang(supabase),
+      recentTransactions(supabase),
+    ])
+      .then(([period, whole, periodRepaid, yearRepaid, owed, latest]) => {
         if (!active) return;
         setRows(period);
         setYearRows(whole);
+        setRepayments(periodRepaid);
+        setYearRepayments(yearRepaid);
+        setOutstanding(owed);
         setRecent(latest);
       })
       .catch((e) => active && setError(e instanceof Error ? e.message : "Could not load the dashboard."));
@@ -90,10 +106,15 @@ export function DashboardView() {
     };
   }, [year, month]);
 
-  const summary = useMemo(() => (rows ? summarize(rows) : null), [rows]);
-  const expenses = useMemo(() => (rows ? breakdownByCategory(rows, "EXPENSE", categories) : []), [rows, categories]);
-  const incomes = useMemo(() => (rows ? breakdownByCategory(rows, "INCOME", categories) : []), [rows, categories]);
-  const trend = useMemo(() => (yearRows ? monthlyTrend(yearRows, year) : []), [yearRows, year]);
+  const report = useMemo(
+    () => (rows ? buildReport(rows, repayments.reduce((a, r) => a + numericToSatang(r.amount), 0)) : null),
+    [rows, repayments],
+  );
+  const chartRows = useMemo(() => (rows ? toChartRows(rows, view) : []), [rows, view]);
+  const expenses = useMemo(() => breakdownByCategory(chartRows, "EXPENSE", categories), [chartRows, categories]);
+  const incomes = useMemo(() => breakdownByCategory(chartRows, "INCOME", categories), [chartRows, categories]);
+  const trend = useMemo(() => (yearRows ? monthlyTrend(toChartRows(yearRows, view), year) : []), [yearRows, year, view]);
+  const repaidByMonth = useMemo(() => reimbursementsByMonth(yearRepayments, year), [yearRepayments, year]);
 
   const trendOption = useMemo(
     () => ({
@@ -104,10 +125,11 @@ export function DashboardView() {
       yAxis: { type: "value" },
       series: [
         { name: "Income", type: "bar", itemStyle: { color: "#2f9e5f" }, data: trend.map((t) => t.incomeSatang / 100) },
-        { name: "Expenses", type: "bar", itemStyle: { color: "#c4453b" }, data: trend.map((t) => t.expenseSatang / 100) },
+        { name: view === "net" ? "Personal expenses" : "Expenses", type: "bar", itemStyle: { color: "#c4453b" }, data: trend.map((t) => t.expenseSatang / 100) },
+        { name: "Reimbursements", type: "bar", itemStyle: { color: "#7a8fc4" }, data: repaidByMonth.map((v) => v / 100) },
       ],
     }),
-    [trend],
+    [trend, repaidByMonth, view],
   );
 
   const periodLabel = month ? formatMonth(year, month) : String(year);
@@ -129,27 +151,42 @@ export function DashboardView() {
       {error ? <Alert tone="danger">{error}</Alert> : null}
       {!rows && !error ? <Spinner /> : null}
 
-      {summary ? (
+      {report && rows ? (
         <>
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <Stat label="Total income" value={formatSatang(summary.incomeSatang)} tone="text-primary" />
-            <Stat label="Total expenses" value={formatSatang(summary.expenseSatang)} tone="text-danger" />
-            <Stat label="Net" value={formatSatang(summary.netSatang)} tone={summary.netSatang >= 0 ? "text-primary" : "text-danger"} />
-            <Stat label="Transactions" value={String(summary.count)} />
+          <div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Report view">
+            <span className="text-muted">Charts show:</span>
+            <Button variant={view === "net" ? "primary" : "secondary"} aria-pressed={view === "net"} onClick={() => setView("net")}>
+              Net personal view
+            </Button>
+            <Button variant={view === "gross" ? "primary" : "secondary"} aria-pressed={view === "gross"} onClick={() => setView("gross")}>
+              Gross view
+            </Button>
           </div>
 
-          {summary.count === 0 ? (
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
+            <Stat label="Gross income" value={formatSatang(report.grossIncome)} tone="text-primary" hint="Money received, excluding repayments" />
+            <Stat label="Gross expenses" value={formatSatang(report.grossExpenses)} tone="text-danger" hint="Full amounts you paid" />
+            <Stat label="Reimbursements received" value={formatSatang(report.reimbursements)} hint="Repayments received in this period" />
+            <Stat label="Net cash flow" value={formatSatang(report.netCashFlow)} tone={report.netCashFlow >= 0 ? "text-primary" : "text-danger"} hint="Income + reimbursements − gross expenses" />
+            <Stat label="Net personal expenses" value={formatSatang(report.netPersonalExpenses)} tone="text-danger" hint="Only your own share" />
+            <Stat label="Outstanding receivables" value={formatSatang(outstanding)} hint="Still owed to you (all time)" />
+          </div>
+          <p className="text-xs text-muted">
+            Net cash outflow {formatSatang(report.netCashOutflow)} = gross expenses − reimbursements · {rows.length} transaction{rows.length === 1 ? "" : "s"}
+          </p>
+
+          {rows.length === 0 ? (
             <EmptyState title="No transactions in this period" description="Import a statement or pick another month." />
           ) : null}
 
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
-              <h2 className="mb-3 font-medium">Expenses by category</h2>
-              <Breakdown items={expenses} total={summary.expenseSatang} />
+              <h2 className="mb-3 font-medium">Expenses by category ({view === "net" ? "your share" : "full amounts"})</h2>
+              <Breakdown items={expenses} total={expenses.reduce((a, i) => a + i.totalSatang, 0)} />
             </Card>
             <Card>
-              <h2 className="mb-3 font-medium">Income by category</h2>
-              <Breakdown items={incomes} total={summary.incomeSatang} />
+              <h2 className="mb-3 font-medium">Income by category (excl. repayments)</h2>
+              <Breakdown items={incomes} total={report.grossIncome} />
             </Card>
           </div>
 
@@ -189,11 +226,12 @@ export function DashboardView() {
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
+function Stat({ label, value, tone, hint }: { label: string; value: string; tone?: string; hint?: string }) {
   return (
     <Card>
       <div className="text-sm text-muted">{label}</div>
       <div className={cn("mt-1 text-xl font-semibold", tone)}>{value}</div>
+      {hint ? <div className="mt-1 text-xs text-muted">{hint}</div> : null}
     </Card>
   );
 }

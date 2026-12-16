@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { Alert, Button, Card, Field, Input, PageHeader, Select, Spinner } from "@/components/ui";
-import { Dialog } from "@/components/transactions/transactions-view";
+import { Dialog } from "@/components/ui/dialog";
 import { CategoryIcon } from "./category-icon";
 import { useCategories } from "@/hooks/use-categories";
 import { useUser } from "@/hooks/use-user-id";

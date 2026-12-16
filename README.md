@@ -1,4 +1,4 @@
-# Personal Finance Tracker
+# ruae mai wai laew
 
 A personal-use web app for tracking income and expenses. You import a bank statement PDF (SCB savings
 statements are supported), review and categorize the transactions, and see them on a dashboard.
@@ -59,6 +59,8 @@ The schema lives in `supabase/migrations/`, applied in filename order:
 | `…_revoke_rls_auto_enable_execute.sql` | Removes API access to a helper function |
 | `…_fk_indexes_and_import_rpc.sql` | Composite foreign-key indexes and the atomic `import_statement` function |
 | `…_merchants_and_auto_categorization.sql` | `merchants` table, `transactions.merchant_id`, `merchant_summaries` view, merchant-aware `import_statement`, `refresh_merchants`, `update_merchant_category` |
+| `…_shared_expenses.sql` | `contacts`, `shared_expenses`, `expense_splits`, `expense_settlements`, balance/report views, `save_shared_expense` / `delete_shared_expense`, integrity triggers, RLS |
+| `…_shared_expenses_user_index.sql` | Index on `expense_splits.user_id` |
 
 Apply them to a **new** Supabase project with either method:
 
@@ -116,15 +118,29 @@ Before opening a PR or deploying, run: `npm run typecheck && npm run lint && npm
 - Editing a transaction's description or type unlinks it from its merchant.
 - `supabase/tests/merchants.test.sql` is a rollback-only database test (RLS, auto rules, bulk update, duplicates).
 
+## Shared Expenses
+
+Split an expense with other people, track their repayments, and see both gross and net-personal numbers on the
+dashboard. Thai usage guide: [docs/shared-expenses.th.md](docs/shared-expenses.th.md).
+
+- Rules live in the database (constraints, triggers, RPCs), so every write path obeys them: shares sum to the
+  transaction amount, exactly one owner row, repayments never exceed a share, incoming-transaction allocations never
+  exceed its amount, and a split/linked transaction cannot change amount, date or type.
+- Dashboard definitions: Gross expenses = full amounts; Net personal expenses = your share; Reimbursements =
+  repayments by repayment date; Outstanding = what is still owed to you (all time). Linked repayments are not income.
+- `supabase/tests/shared_expenses.test.sql` is a rollback-only database test (RLS isolation, over-allocation, partial
+  repayments, linking, guards).
+
 ## Project structure
 
 ```
 src/
-  app/            Routes: login, and (app)/ group → dashboard, import, transactions, categories, merchants, settings
-  components/     UI by feature (import, dashboard, transactions, categories, layout, ui)
+  app/            Routes: login, and (app)/ group → dashboard, import, transactions, categories, merchants, shared-expenses, contacts, settings
+  components/     UI by feature (import, dashboard, transactions, categories, shared, contacts, layout, ui)
   hooks/          Client hooks (categories, current user)
   lib/
-    db/           Supabase queries (categories, transactions, imports, merchants, profile)
+    db/           Supabase queries (categories, transactions, imports, merchants, shared, profile)
+    shared/       Split maths and gross/net report maths (pure, unit-tested)
     merchants/    Merchant matching key and import-time auto-categorize preview
     pdf/          PDF.js extraction, password handling, SCB parser, parser registry
     supabase/     Browser client, session refresh for the proxy, env config

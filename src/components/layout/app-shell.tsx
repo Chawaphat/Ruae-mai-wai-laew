@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LayoutDashboard, ListOrdered, LogOut, Settings, Store, Tags, Upload } from "lucide-react";
+import { LayoutDashboard, ListOrdered, LogOut, Settings, Split, Store, Tags, Upload, Users } from "lucide-react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils/cn";
 
@@ -12,6 +12,8 @@ const links = [
   { href: "/transactions", label: "Transactions", icon: ListOrdered },
   { href: "/categories", label: "Categories", icon: Tags },
   { href: "/merchants", label: "Merchants", icon: Store },
+  { href: "/shared-expenses", label: "Shared expenses", icon: Split },
+  { href: "/contacts", label: "Contacts", icon: Users },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -28,7 +30,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen md:flex">
       <aside className="hidden w-60 shrink-0 flex-col border-r border-border bg-surface p-4 md:flex">
-        <div className="mb-6 px-2 text-lg font-semibold text-primary">Finance Tracker</div>
+        <div className="mb-6 px-2 text-lg font-semibold text-primary">ruae mai wai laew</div>
         <nav aria-label="Main" className="flex flex-1 flex-col gap-1">
           {links.map(({ href, label, icon: Icon }) => {
             const active = pathname === href || pathname.startsWith(`${href}/`);

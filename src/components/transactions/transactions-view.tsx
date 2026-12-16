@@ -1,13 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, HandCoins, Pencil, Split, Trash2 } from "lucide-react";
+import { Dialog } from "@/components/ui/dialog";
 import { Alert, Button, Card, EmptyState, Input, PageHeader, Select, Spinner } from "@/components/ui";
 import { CategoryChips } from "@/components/categories/category-chips";
 import { PeriodSelector } from "@/components/ui/period-selector";
 import { useCategories } from "@/hooks/use-categories";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { deleteTransaction, queryTransactions, updateTransaction, updateTransactionCategory, type SortField } from "@/lib/db/transactions";
+import { SplitDialog } from "@/components/shared/split-dialog";
+import { LinkIncomeDialog } from "@/components/shared/link-income-dialog";
+import { SettlementsDialog } from "@/components/shared/settlements-dialog";
+import { linkedIncomeAmounts, sharedExpenseIdsFor } from "@/lib/db/shared";
 import { categoriesForType } from "@/lib/utils/bulk-categorize";
 import { formatDate, formatTime } from "@/lib/utils/date";
 import { formatSatang, numericToSatang } from "@/lib/utils/money";
@@ -36,6 +41,11 @@ export function TransactionsView() {
   const [editing, setEditing] = useState<TransactionRow | null>(null);
   const [deleting, setDeleting] = useState<TransactionRow | null>(null);
   const [version, setVersion] = useState(0);
+  const [sharedIds, setSharedIds] = useState<Map<string, string>>(new Map());
+  const [linked, setLinked] = useState<Map<string, number>>(new Map());
+  const [splitting, setSplitting] = useState<TransactionRow | null>(null);
+  const [linking, setLinking] = useState<TransactionRow | null>(null);
+  const [viewShared, setViewShared] = useState<string | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -65,6 +75,13 @@ export function TransactionsView() {
         setRows(r.rows);
         setTotal(r.total);
         setError(null);
+        const supabase = getSupabaseBrowserClient();
+        const ids = r.rows.map((x) => x.id);
+        return Promise.all([sharedExpenseIdsFor(supabase, ids), linkedIncomeAmounts(supabase, ids)]).then(([s, l]) => {
+          if (!active) return;
+          setSharedIds(s);
+          setLinked(l);
+        });
       })
       .catch((e) => active && setError(e instanceof Error ? e.message : "Could not load transactions."))
       .finally(() => active && setLoading(false));
@@ -193,7 +210,7 @@ export function TransactionsView() {
                     Amount {sortField === "amount" ? <SortIcon className="size-3" aria-hidden /> : null}
                   </button>
                 </th>
-                <th className="w-24 px-3 py-2">
+                <th className="w-32 px-3 py-2">
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>
@@ -206,7 +223,19 @@ export function TransactionsView() {
                     <div className="text-xs text-muted">{formatTime(t.transaction_time)}</div>
                   </td>
                   <td className="px-3 py-2">
-                    <div>{t.description}</div>
+                    <div>
+                      {t.description}
+                      {sharedIds.has(t.id) ? (
+                        <button type="button" className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-medium text-primary" onClick={() => setViewShared(sharedIds.get(t.id) ?? null)}>
+                          Shared
+                        </button>
+                      ) : null}
+                      {linked.has(t.id) ? (
+                        <span className="ml-2 rounded-full bg-background px-2 py-0.5 text-xs text-muted">
+                          Reimbursement {formatSatang(linked.get(t.id) ?? 0)}
+                        </span>
+                      ) : null}
+                    </div>
                     <div className="mt-1.5">
                       <CategoryChips
                         categories={categories}
@@ -224,6 +253,15 @@ export function TransactionsView() {
                   </td>
                   <td className="px-3 py-2">
                     <div className="flex gap-1">
+                      {t.transaction_type === "EXPENSE" ? (
+                        <Button variant="ghost" aria-label={`${sharedIds.has(t.id) ? "Edit split of" : "Split"} ${t.description}`} title={sharedIds.has(t.id) ? "Edit split" : "Split expense"} onClick={() => setSplitting(t)}>
+                          <Split className="size-4" aria-hidden />
+                        </Button>
+                      ) : (
+                        <Button variant="ghost" aria-label={`Link ${t.description} as repayment`} title="Link as repayment" onClick={() => setLinking(t)}>
+                          <HandCoins className="size-4" aria-hidden />
+                        </Button>
+                      )}
                       <Button variant="ghost" aria-label={`Edit ${t.description}`} onClick={() => setEditing(t)}>
                         <Pencil className="size-4" aria-hidden />
                       </Button>
@@ -265,6 +303,30 @@ export function TransactionsView() {
         />
       ) : null}
 
+      {splitting ? (
+        <SplitDialog
+          transaction={splitting}
+          sharedExpenseId={sharedIds.get(splitting.id) ?? null}
+          onClose={() => setSplitting(null)}
+          onSaved={() => {
+            setSplitting(null);
+            reload();
+          }}
+        />
+      ) : null}
+      {linking ? (
+        <LinkIncomeDialog
+          transaction={linking}
+          availableSatang={numericToSatang(linking.amount) - (linked.get(linking.id) ?? 0)}
+          onClose={() => setLinking(null)}
+          onSaved={() => {
+            setLinking(null);
+            reload();
+          }}
+        />
+      ) : null}
+      {viewShared ? <SettlementsDialog expenseId={viewShared} onClose={() => setViewShared(null)} onChanged={reload} /> : null}
+
       {deleting ? (
         <Dialog title="Delete transaction?" onClose={() => setDeleting(null)}>
           <p className="text-sm">
@@ -281,22 +343,6 @@ export function TransactionsView() {
         </Dialog>
       ) : null}
     </>
-  );
-}
-
-export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={title} className="w-full max-w-md rounded-2xl bg-surface p-5 shadow-lg" onClick={(e) => e.stopPropagation()}>
-        <h2 className="mb-3 text-lg font-semibold">{title}</h2>
-        {children}
-      </div>
-    </div>
   );
 }
 
