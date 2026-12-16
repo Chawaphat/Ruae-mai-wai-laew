@@ -61,6 +61,8 @@ The schema lives in `supabase/migrations/`, applied in filename order:
 | `…_merchants_and_auto_categorization.sql` | `merchants` table, `transactions.merchant_id`, `merchant_summaries` view, merchant-aware `import_statement`, `refresh_merchants`, `update_merchant_category` |
 | `…_shared_expenses.sql` | `contacts`, `shared_expenses`, `expense_splits`, `expense_settlements`, balance/report views, `save_shared_expense` / `delete_shared_expense`, integrity triggers, RLS |
 | `…_shared_expenses_user_index.sql` | Index on `expense_splits.user_id` |
+| `20261216171951_transaction_treatment.sql` | `treatments`, `transaction_allocations`, capacity triggers, `set_transaction_allocations` / `set_treatment_cancelled`, `treatment_summaries`, `treatment_allocation_report`, treatment-aware `transaction_report`, RLS |
+| `20261216172046_treatment_summaries_completed_rule.sql` | Status rule: COMPLETED once paid ≥ received |
 
 Apply them to a **new** Supabase project with either method:
 
@@ -131,16 +133,31 @@ dashboard. Thai usage guide: [docs/shared-expenses.th.md](docs/shared-expenses.t
 - `supabase/tests/shared_expenses.test.sql` is a rollback-only database test (RLS isolation, over-allocation, partial
   repayments, linking, guards).
 
+## Transaction Treatment
+
+Mark money that only passes through your account (e.g. tuition paid on behalf of others) or moves between your own
+accounts, so it is not counted as income or spending. Thai usage guide:
+[docs/transaction-treatment.th.md](docs/transaction-treatment.th.md).
+
+- Kinds: `PASS_THROUGH` and `TRANSFER`. A transaction without allocations stays normal personal money.
+- A transaction can be split between treatments and personal parts (with their own category); allocated amounts plus
+  Shared Expenses commitments can never exceed the transaction amount (enforced by triggers).
+- Cancelling a treatment keeps its allocations but excludes them from every report; it can be restored.
+- Dashboard income/expense figures exclude treatment amounts; a separate **Cash movement** section shows all money in/out.
+- Pages: `/treatment` (overview and detail), plus **Set treatment** and badges on `/transactions`.
+- `supabase/tests/transaction_treatment.test.sql` is a rollback-only database test.
+
 ## Project structure
 
 ```
 src/
-  app/            Routes: login, and (app)/ group → dashboard, import, transactions, categories, merchants, shared-expenses, contacts, settings
-  components/     UI by feature (import, dashboard, transactions, categories, shared, contacts, layout, ui)
+  app/            Routes: login, and (app)/ group → dashboard, import, transactions, categories, merchants, shared-expenses, treatment, contacts, settings
+  components/     UI by feature (import, dashboard, transactions, categories, shared, treatment, contacts, layout, ui)
   hooks/          Client hooks (categories, current user)
   lib/
-    db/           Supabase queries (categories, transactions, imports, merchants, shared, profile)
+    db/           Supabase queries (categories, transactions, imports, merchants, shared, treatments, profile)
     shared/       Split maths and gross/net report maths (pure, unit-tested)
+    treatment/    Allocation validation, cash-movement maths, status labels (pure, unit-tested)
     merchants/    Merchant matching key and import-time auto-categorize preview
     pdf/          PDF.js extraction, password handling, SCB parser, parser registry
     supabase/     Browser client, session refresh for the proxy, env config

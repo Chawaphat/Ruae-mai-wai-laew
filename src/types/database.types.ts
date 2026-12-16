@@ -367,6 +367,84 @@ export type Database = {
         }
         Relationships: []
       }
+      transaction_allocations: {
+        Row: {
+          amount: number
+          category_id: string | null
+          created_at: string
+          id: string
+          note: string | null
+          transaction_id: string
+          treatment_id: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          amount: number
+          category_id?: string | null
+          created_at?: string
+          id?: string
+          note?: string | null
+          transaction_id: string
+          treatment_id?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          amount?: number
+          category_id?: string | null
+          created_at?: string
+          id?: string
+          note?: string | null
+          transaction_id?: string
+          treatment_id?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      treatments: {
+        Row: {
+          cancelled_at: string | null
+          contact_id: string | null
+          created_at: string
+          expected_amount: number | null
+          id: string
+          is_cancelled: boolean
+          kind: string
+          note: string | null
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          cancelled_at?: string | null
+          contact_id?: string | null
+          created_at?: string
+          expected_amount?: number | null
+          id?: string
+          is_cancelled?: boolean
+          kind: string
+          note?: string | null
+          title: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          cancelled_at?: string | null
+          contact_id?: string | null
+          created_at?: string
+          expected_amount?: number | null
+          id?: string
+          is_cancelled?: boolean
+          kind?: string
+          note?: string | null
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       merchant_summaries: {
@@ -446,7 +524,9 @@ export type Database = {
         Row: {
           amount: number | null
           category_id: string | null
+          gross_amount: number | null
           id: string | null
+          is_allocation: boolean | null
           personal_amount: number | null
           reimbursed_amount: number | null
           transaction_date: string | null
@@ -455,8 +535,58 @@ export type Database = {
         }
         Relationships: []
       }
+      treatment_allocation_report: {
+        Row: {
+          amount: number | null
+          id: string | null
+          transaction_date: string | null
+          transaction_id: string | null
+          transaction_type: string | null
+          treatment_id: string | null
+          treatment_kind: string | null
+          user_id: string | null
+        }
+        Relationships: []
+      }
+      treatment_summaries: {
+        Row: {
+          allocation_count: number | null
+          contact_id: string | null
+          contact_name: string | null
+          created_at: string | null
+          excess_amount: number | null
+          expected_amount: number | null
+          held_amount: number | null
+          id: string | null
+          is_cancelled: boolean | null
+          kind: string | null
+          note: string | null
+          paid_total: number | null
+          received_total: number | null
+          remaining_balance: number | null
+          settled_amount: number | null
+          status: string | null
+          title: string | null
+          unreimbursed_amount: number | null
+          updated_at: string | null
+          user_id: string | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
+      shared_committed: {
+        Args: { p_transaction_id: string }
+        Returns: number
+      }
+      set_transaction_allocations: {
+        Args: { p_allocations: Json; p_transaction_id: string }
+        Returns: undefined
+      }
+      set_treatment_cancelled: {
+        Args: { p_cancelled: boolean; p_treatment_id: string }
+        Returns: undefined
+      }
       delete_shared_expense: {
         Args: { p_shared_expense_id: string }
         Returns: undefined

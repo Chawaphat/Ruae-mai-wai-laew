@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, HandCoins, Pencil, Split, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeftRight, ArrowUp, HandCoins, Pencil, Split, Trash2 } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
 import { Alert, Button, Card, EmptyState, Input, PageHeader, Select, Spinner } from "@/components/ui";
 import { CategoryChips } from "@/components/categories/category-chips";
@@ -12,6 +12,10 @@ import { deleteTransaction, queryTransactions, updateTransaction, updateTransact
 import { SplitDialog } from "@/components/shared/split-dialog";
 import { LinkIncomeDialog } from "@/components/shared/link-income-dialog";
 import { SettlementsDialog } from "@/components/shared/settlements-dialog";
+import { SetTreatmentDialog } from "@/components/treatment/set-treatment-dialog";
+import { TreatmentDetailDialog } from "@/components/treatment/treatment-detail-dialog";
+import { treatmentTagsFor, type TransactionTreatmentTag } from "@/lib/db/treatments";
+import { KIND_LABEL } from "@/lib/treatment/status";
 import { linkedIncomeAmounts, sharedExpenseIdsFor } from "@/lib/db/shared";
 import { categoriesForType } from "@/lib/utils/bulk-categorize";
 import { formatDate, formatTime } from "@/lib/utils/date";
@@ -46,6 +50,9 @@ export function TransactionsView() {
   const [splitting, setSplitting] = useState<TransactionRow | null>(null);
   const [linking, setLinking] = useState<TransactionRow | null>(null);
   const [viewShared, setViewShared] = useState<string | null>(null);
+  const [tags, setTags] = useState<Map<string, TransactionTreatmentTag[]>>(new Map());
+  const [treating, setTreating] = useState<TransactionRow | null>(null);
+  const [viewTreatment, setViewTreatment] = useState<string | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -77,10 +84,11 @@ export function TransactionsView() {
         setError(null);
         const supabase = getSupabaseBrowserClient();
         const ids = r.rows.map((x) => x.id);
-        return Promise.all([sharedExpenseIdsFor(supabase, ids), linkedIncomeAmounts(supabase, ids)]).then(([s, l]) => {
+        return Promise.all([sharedExpenseIdsFor(supabase, ids), linkedIncomeAmounts(supabase, ids), treatmentTagsFor(supabase, ids)]).then(([s, l, tg]) => {
           if (!active) return;
           setSharedIds(s);
           setLinked(l);
+          setTags(tg);
         });
       })
       .catch((e) => active && setError(e instanceof Error ? e.message : "Could not load transactions."))
@@ -230,6 +238,18 @@ export function TransactionsView() {
                           Shared
                         </button>
                       ) : null}
+                      {(tags.get(t.id) ?? []).map((tag) => (
+                        <button
+                          key={tag.treatmentId}
+                          type="button"
+                          title={`${tag.title} · ${formatSatang(tag.amountSatang)}${tag.amountSatang < numericToSatang(t.amount) ? " (partial)" : ""}`}
+                          className="ml-2 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium"
+                          onClick={() => setViewTreatment(tag.treatmentId)}
+                        >
+                          {KIND_LABEL[tag.kind]}
+                          {tag.amountSatang < numericToSatang(t.amount) ? " · partial" : ""}
+                        </button>
+                      ))}
                       {linked.has(t.id) ? (
                         <span className="ml-2 rounded-full bg-background px-2 py-0.5 text-xs text-muted">
                           Reimbursement {formatSatang(linked.get(t.id) ?? 0)}
@@ -262,6 +282,9 @@ export function TransactionsView() {
                           <HandCoins className="size-4" aria-hidden />
                         </Button>
                       )}
+                      <Button variant="ghost" aria-label={`Set treatment for ${t.description}`} title="Set treatment (pass-through / transfer)" onClick={() => setTreating(t)}>
+                        <ArrowLeftRight className="size-4" aria-hidden />
+                      </Button>
                       <Button variant="ghost" aria-label={`Edit ${t.description}`} onClick={() => setEditing(t)}>
                         <Pencil className="size-4" aria-hidden />
                       </Button>
@@ -325,6 +348,17 @@ export function TransactionsView() {
           }}
         />
       ) : null}
+      {treating ? (
+        <SetTreatmentDialog
+          transaction={treating}
+          onClose={() => setTreating(null)}
+          onSaved={() => {
+            setTreating(null);
+            reload();
+          }}
+        />
+      ) : null}
+      {viewTreatment ? <TreatmentDetailDialog treatmentId={viewTreatment} onClose={() => setViewTreatment(null)} onChanged={reload} /> : null}
       {viewShared ? <SettlementsDialog expenseId={viewShared} onClose={() => setViewShared(null)} onChanged={reload} /> : null}
 
       {deleting ? (

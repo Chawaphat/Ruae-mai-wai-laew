@@ -70,7 +70,7 @@ export interface SplitParticipantInput {
 }
 
 /** Maps Postgres errors raised by the shared-expense rules to readable messages. */
-function friendly(error: { code?: string; message?: string }, fallback: string): DbError {
+export function friendly(error: { code?: string; message?: string }, fallback: string): DbError {
   const msg = error.message ?? "";
   if (error.code === "23514" || error.code === "22023" || error.code === "23503" || error.code === "P0002") {
     return new DbError(msg || fallback, error.code);
@@ -192,6 +192,23 @@ export async function linkedIncomeAmounts(supabase: AppSupabaseClient, transacti
   return new Map((data as Array<{ id: string; reimbursed_amount: number }>).map((r) => [r.id, numericToSatang(r.reimbursed_amount)]));
 }
 
+/** Money of each incoming transaction already used by repayments or treatments. */
+async function usedIncomeAmounts(supabase: AppSupabaseClient, transactionIds: string[]): Promise<Map<string, number>> {
+  if (transactionIds.length === 0) return new Map();
+  const { data, error } = await supabase
+    .from("transaction_report")
+    .select("id, amount, gross_amount, reimbursed_amount")
+    .eq("is_allocation", false)
+    .in("id", transactionIds);
+  if (error) throw new DbError("Could not load repayment links.", error.code);
+  return new Map(
+    (data as unknown as Array<{ id: string; amount: number; gross_amount: number; reimbursed_amount: number }>).map((r) => [
+      r.id,
+      numericToSatang(r.amount) - numericToSatang(r.gross_amount) + numericToSatang(r.reimbursed_amount),
+    ]),
+  );
+}
+
 export async function getSharedExpense(
   supabase: AppSupabaseClient,
   id: string,
@@ -256,7 +273,7 @@ export async function listLinkableIncome(supabase: AppSupabaseClient): Promise<L
     .limit(300);
   if (error) throw new DbError("Could not load incoming transactions.", error.code);
   const rows = data as TransactionRow[];
-  const used = await linkedIncomeAmounts(supabase, rows.map((r) => r.id));
+  const used = await usedIncomeAmounts(supabase, rows.map((r) => r.id));
   return rows
     .map((r) => ({ ...r, availableSatang: numericToSatang(r.amount) - (used.get(r.id) ?? 0) }))
     .filter((r) => r.availableSatang > 0);
@@ -296,11 +313,13 @@ export async function fetchReportRows(supabase: AppSupabaseClient, year: number,
   for (let offset = 0; ; offset += PAGE) {
     const { data, error } = await supabase
       .from("transaction_report")
-      .select("transaction_date, transaction_type, amount, category_id, personal_amount, reimbursed_amount")
+      .select("transaction_date, transaction_type, amount, category_id, personal_amount, reimbursed_amount, gross_amount, is_allocation")
       .gte("transaction_date", from)
       .lt("transaction_date", to)
       .order("transaction_date")
       .order("id")
+      .order("is_allocation")
+      .order("category_id")
       .range(offset, offset + PAGE - 1);
     if (error) throw new DbError("Could not load the report.", error.code);
     all.push(...(data as unknown as ReportRow[]));

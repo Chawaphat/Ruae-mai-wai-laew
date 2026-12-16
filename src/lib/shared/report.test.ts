@@ -8,6 +8,8 @@ const row = (o: Partial<ReportRow>): ReportRow => ({
   category_id: null,
   personal_amount: 0,
   reimbursed_amount: 0,
+  gross_amount: o.amount ?? 0,
+  is_allocation: false,
   ...o,
 });
 

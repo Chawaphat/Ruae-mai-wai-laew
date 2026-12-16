@@ -9,6 +9,8 @@ import { useCategories } from "@/hooks/use-categories";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { recentTransactions } from "@/lib/db/transactions";
 import { fetchOutstandingSatang, fetchReportRows, fetchSettlements } from "@/lib/db/shared";
+import { fetchAllocationReport, fetchUnmatchedSatang } from "@/lib/db/treatments";
+import { buildCashMovement, type AllocationReportRow } from "@/lib/treatment/cash-movement";
 import { buildReport, reimbursementsByMonth, toChartRows, type ReportRow, type ReportView } from "@/lib/shared/report";
 import { breakdownByCategory, monthlyTrend, type CategoryBreakdownItem } from "@/lib/utils/summary";
 import { formatDate, formatMonth } from "@/lib/utils/date";
@@ -73,6 +75,8 @@ export function DashboardView() {
   const [repayments, setRepayments] = useState<Array<{ amount: number; settled_on: string }>>([]);
   const [yearRepayments, setYearRepayments] = useState<Array<{ amount: number; settled_on: string }>>([]);
   const [outstanding, setOutstanding] = useState(0);
+  const [allocRows, setAllocRows] = useState<AllocationReportRow[]>([]);
+  const [unmatched, setUnmatched] = useState(0);
   const [view, setView] = useState<ReportView>("net");
   const [recent, setRecent] = useState<TransactionRow[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -90,8 +94,10 @@ export function DashboardView() {
       fetchSettlements(supabase, year, null),
       fetchOutstandingSatang(supabase),
       recentTransactions(supabase),
+      fetchAllocationReport(supabase, year, month),
+      fetchUnmatchedSatang(supabase),
     ])
-      .then(([period, whole, periodRepaid, yearRepaid, owed, latest]) => {
+      .then(([period, whole, periodRepaid, yearRepaid, owed, latest, allocs, open]) => {
         if (!active) return;
         setRows(period);
         setYearRows(whole);
@@ -99,6 +105,8 @@ export function DashboardView() {
         setYearRepayments(yearRepaid);
         setOutstanding(owed);
         setRecent(latest);
+        setAllocRows(allocs);
+        setUnmatched(open);
       })
       .catch((e) => active && setError(e instanceof Error ? e.message : "Could not load the dashboard."));
     return () => {
@@ -110,6 +118,8 @@ export function DashboardView() {
     () => (rows ? buildReport(rows, repayments.reduce((a, r) => a + numericToSatang(r.amount), 0)) : null),
     [rows, repayments],
   );
+  const cash = useMemo(() => (rows ? buildCashMovement(rows, allocRows) : null), [rows, allocRows]);
+  const txCount = useMemo(() => (rows ? rows.filter((r) => !r.is_allocation).length : 0), [rows]);
   const chartRows = useMemo(() => (rows ? toChartRows(rows, view) : []), [rows, view]);
   const expenses = useMemo(() => breakdownByCategory(chartRows, "EXPENSE", categories), [chartRows, categories]);
   const incomes = useMemo(() => breakdownByCategory(chartRows, "INCOME", categories), [chartRows, categories]);
@@ -172,8 +182,33 @@ export function DashboardView() {
             <Stat label="Outstanding receivables" value={formatSatang(outstanding)} hint="Still owed to you (all time)" />
           </div>
           <p className="text-xs text-muted">
-            Net cash outflow {formatSatang(report.netCashOutflow)} = gross expenses − reimbursements · {rows.length} transaction{rows.length === 1 ? "" : "s"}
+            Net cash outflow {formatSatang(report.netCashOutflow)} = gross expenses − reimbursements · {txCount} transaction{txCount === 1 ? "" : "s"}
           </p>
+
+          {cash ? (
+            <Card>
+              <h2 className="mb-1 font-medium">Cash movement</h2>
+              <p className="mb-3 text-xs text-muted">
+                All money that moved through your account, including pass-through money and own-account transfers that are not income or spending.
+              </p>
+              <div className="grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">
+                <Mini label="Money in" value={cash.moneyIn} />
+                <Mini label="Money out" value={cash.moneyOut} />
+                <Mini label="Pass-through in" value={cash.passThroughIn} />
+                <Mini label="Pass-through out" value={cash.passThroughOut} />
+                <Mini label="Transfers in" value={cash.transferIn} />
+                <Mini label="Transfers out" value={cash.transferOut} />
+                <Mini label="Personal in" value={cash.personalIn} />
+                <Mini label="Personal out" value={cash.personalOut} />
+              </div>
+              <p className="mt-3 text-xs text-muted">
+                Unmatched pass-through balance (all time): <strong>{formatSatang(unmatched)}</strong> ·{" "}
+                <Link href="/treatment" className="text-primary hover:underline">
+                  Manage treatments
+                </Link>
+              </p>
+            </Card>
+          ) : null}
 
           {rows.length === 0 ? (
             <EmptyState title="No transactions in this period" description="Import a statement or pick another month." />
@@ -233,5 +268,14 @@ function Stat({ label, value, tone, hint }: { label: string; value: string; tone
       <div className={cn("mt-1 text-xl font-semibold", tone)}>{value}</div>
       {hint ? <div className="mt-1 text-xs text-muted">{hint}</div> : null}
     </Card>
+  );
+}
+
+function Mini({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-xl bg-background p-2">
+      <div className="text-xs text-muted">{label}</div>
+      <div className="font-medium">{formatSatang(value)}</div>
+    </div>
   );
 }

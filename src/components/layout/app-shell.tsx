@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LayoutDashboard, ListOrdered, LogOut, Settings, Split, Store, Tags, Upload, Users } from "lucide-react";
+import { ArrowLeftRight, LayoutDashboard, ListOrdered, LogOut, Settings, Split, Store, Tags, Upload, Users } from "lucide-react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils/cn";
 
@@ -13,6 +13,7 @@ const links = [
   { href: "/categories", label: "Categories", icon: Tags },
   { href: "/merchants", label: "Merchants", icon: Store },
   { href: "/shared-expenses", label: "Shared expenses", icon: Split },
+  { href: "/treatment", label: "Treatment", icon: ArrowLeftRight },
   { href: "/contacts", label: "Contacts", icon: Users },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
