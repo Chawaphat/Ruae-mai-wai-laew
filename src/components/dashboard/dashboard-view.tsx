@@ -11,6 +11,7 @@ import { fetchSummaryRows, recentTransactions, type SummaryRow } from "@/lib/db/
 import { breakdownByCategory, monthlyTrend, summarize, type CategoryBreakdownItem } from "@/lib/utils/summary";
 import { formatDate, formatMonth } from "@/lib/utils/date";
 import { formatSatang, numericToSatang } from "@/lib/utils/money";
+import { categoryLabel } from "@/lib/utils/category-label";
 import { cn } from "@/lib/utils/cn";
 import type { TransactionRow } from "@/types";
 
@@ -28,7 +29,7 @@ function donutOption(items: CategoryBreakdownItem[]) {
         radius: ["55%", "80%"],
         label: { show: false },
         data: items.map((i, idx) => ({
-          name: i.name,
+          name: categoryLabel(i.name),
           value: i.totalSatang,
           itemStyle: { color: i.color ?? PALETTE[idx % PALETTE.length] },
         })),
@@ -46,7 +47,7 @@ function Breakdown({ items, total }: { items: CategoryBreakdownItem[]; total: nu
         {items.map((i, idx) => (
           <li key={i.categoryId ?? "none"} className="flex items-center gap-2">
             <span className="size-2.5 shrink-0 rounded-full" style={{ background: i.color ?? PALETTE[idx % PALETTE.length] }} aria-hidden />
-            <span className="min-w-0 flex-1 truncate">{i.name}</span>
+            <span className="min-w-0 flex-1 truncate">{categoryLabel(i.name)}</span>
             <span className="text-muted">{i.percent}%</span>
             <span className="w-28 text-right font-medium">{formatSatang(i.totalSatang)}</span>
           </li>
@@ -110,7 +111,10 @@ export function DashboardView() {
   );
 
   const periodLabel = month ? formatMonth(year, month) : String(year);
-  const categoryName = (id: string | null) => categories.find((c) => c.id === id)?.name ?? "Uncategorized";
+  const categoryName = (id: string | null) => (() => {
+      const name = categories.find((c) => c.id === id)?.name;
+      return name ? categoryLabel(name) : "Uncategorized";
+    })();
 
   return (
     <div className="space-y-6">

@@ -125,6 +125,18 @@ export async function updateTransaction(supabase: AppSupabaseClient, id: string,
   }
 }
 
+export async function updateTransactionCategory(
+  supabase: AppSupabaseClient,
+  id: string,
+  categoryId: string | null,
+): Promise<void> {
+  const { error } = await supabase.from("transactions").update({ category_id: categoryId }).eq("id", id);
+  if (error) {
+    if (error.code === "23503") throw new DbError("The category does not match the transaction type.", error.code);
+    throw new DbError("Could not update the category.", error.code);
+  }
+}
+
 export async function deleteTransaction(supabase: AppSupabaseClient, id: string): Promise<void> {
   const { error } = await supabase.from("transactions").delete().eq("id", id);
   if (error) throw new DbError("Could not delete the transaction.", error.code);

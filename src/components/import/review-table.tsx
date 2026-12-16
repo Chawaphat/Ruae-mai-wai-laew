@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { CategoryChips } from "@/components/categories/category-chips";
 import { Button, Select } from "@/components/ui";
 import { applyBulkCategory, categoriesForType, clearSelection, countSelected, countUncategorized, selectAll, setRowCategory } from "@/lib/utils/bulk-categorize";
 import { formatDate, formatTime } from "@/lib/utils/date";
 import { formatSatang } from "@/lib/utils/money";
+import { categoryLabel } from "@/lib/utils/category-label";
 import { cn } from "@/lib/utils/cn";
 import type { Category, ReviewTransaction } from "@/types";
 
@@ -58,14 +60,14 @@ export function ReviewTable({ rows, categories, errors, mismatchedIds, onChange 
             <optgroup label="Expense">
               {categoriesForType(categories, "EXPENSE").map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name}
+                  {categoryLabel(c.name)}
                 </option>
               ))}
             </optgroup>
             <optgroup label="Income">
               {categoriesForType(categories, "INCOME").map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name}
+                  {categoryLabel(c.name)}
                 </option>
               ))}
             </optgroup>
@@ -142,23 +144,15 @@ export function ReviewTable({ rows, categories, errors, mismatchedIds, onChange 
                     {row.type === "INCOME" ? "+" : "−"}
                     {formatSatang(row.amountSatang)}
                   </td>
-                  <td className="px-3 py-2 align-top">
-                    <Select
-                      aria-label={`Category for ${row.description}`}
-                      value={row.categoryId ?? ""}
-                      onChange={(e) => {
-                        const category = categories.find((c) => c.id === e.target.value) ?? null;
-                        onChange(setRowCategory(rows, row.id, category));
-                      }}
-                      className={cn(row.categoryId === null && "border-warning/50")}
-                    >
-                      <option value="">Uncategorized</option>
-                      {categoriesForType(categories, row.type).map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </Select>
+                  <td className="min-w-72 px-3 py-2 align-top">
+                    <CategoryChips
+                      categories={categories}
+                      type={row.type}
+                      value={row.categoryId}
+                      label={`Category for ${row.description}`}
+                      onChange={(c) => onChange(setRowCategory(rows, row.id, c))}
+                    />
+                    {row.autoCategorized ? <p className="mt-1 text-xs text-muted">Auto-categorized by merchant</p> : null}
                   </td>
                 </tr>
               );

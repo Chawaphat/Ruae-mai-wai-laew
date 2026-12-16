@@ -62,12 +62,8 @@ export async function countCategoryUsage(supabase: AppSupabaseClient, id: string
   return count ?? 0;
 }
 
-/** Refuses to delete a category that is still used by transactions. */
+/** Transactions that use the category become uncategorized (the foreign key sets category_id to NULL). */
 export async function deleteCategory(supabase: AppSupabaseClient, id: string): Promise<void> {
-  const used = await countCategoryUsage(supabase, id);
-  if (used > 0) {
-    throw new DbError(`This category is used by ${used} transaction${used === 1 ? "" : "s"}. Reassign them before deleting.`);
-  }
   const { error } = await supabase.from("categories").delete().eq("id", id);
   if (error) throw new DbError("Could not delete the category.", error.code);
 }

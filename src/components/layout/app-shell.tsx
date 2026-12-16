@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LayoutDashboard, ListOrdered, LogOut, Settings, Tags, Upload } from "lucide-react";
+import { LayoutDashboard, ListOrdered, LogOut, Settings, Store, Tags, Upload } from "lucide-react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils/cn";
 
@@ -11,6 +11,7 @@ const links = [
   { href: "/import", label: "Import", icon: Upload },
   { href: "/transactions", label: "Transactions", icon: ListOrdered },
   { href: "/categories", label: "Categories", icon: Tags },
+  { href: "/merchants", label: "Merchants", icon: Store },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 

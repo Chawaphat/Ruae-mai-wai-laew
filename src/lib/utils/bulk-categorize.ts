@@ -30,7 +30,7 @@ export function applyBulkCategory(rows: ReviewTransaction[], category: Category 
       return row;
     }
     applied += 1;
-    return { ...row, categoryId: category ? category.id : null };
+    return { ...row, categoryId: category ? category.id : null, autoCategorized: false };
   });
   return { rows: next, applied, skipped };
 }
@@ -40,7 +40,7 @@ export function setRowCategory(rows: ReviewTransaction[], rowId: string, categor
   return rows.map((row) => {
     if (row.id !== rowId) return row;
     if (category && category.type !== row.type) return row;
-    return { ...row, categoryId: category ? category.id : null };
+    return { ...row, categoryId: category ? category.id : null, autoCategorized: false };
   });
 }
 

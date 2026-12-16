@@ -3,13 +3,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Pencil, Trash2 } from "lucide-react";
 import { Alert, Button, Card, EmptyState, Input, PageHeader, Select, Spinner } from "@/components/ui";
+import { CategoryChips } from "@/components/categories/category-chips";
 import { PeriodSelector } from "@/components/ui/period-selector";
 import { useCategories } from "@/hooks/use-categories";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import { deleteTransaction, queryTransactions, updateTransaction, type SortField } from "@/lib/db/transactions";
+import { deleteTransaction, queryTransactions, updateTransaction, updateTransactionCategory, type SortField } from "@/lib/db/transactions";
 import { categoriesForType } from "@/lib/utils/bulk-categorize";
 import { formatDate, formatTime } from "@/lib/utils/date";
 import { formatSatang, numericToSatang } from "@/lib/utils/money";
+import { categoryLabel } from "@/lib/utils/category-label";
 import { cn } from "@/lib/utils/cn";
 import type { Category, TransactionRow, TransactionType } from "@/types";
 
@@ -73,7 +75,11 @@ export function TransactionsView() {
 
   const reload = useCallback(() => setVersion((v) => v + 1), []);
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const catName = (id: string | null) => categories.find((c) => c.id === id)?.name ?? "Uncategorized";
+  const catName = (id: string | null) => categories.find((c) => c.id === id)?.name;
+  const catLabel = (id: string | null) => {
+    const name = catName(id);
+    return name ? categoryLabel(name) : "Uncategorized";
+  };
 
   function toggleSort(field: SortField) {
     if (sortField === field) setAscending(!ascending);
@@ -82,6 +88,19 @@ export function TransactionsView() {
       setAscending(false);
     }
     setPage(1);
+  }
+
+  async function quickCategory(row: TransactionRow, category: Category | null) {
+    const previous = row.category_id;
+    const next = category?.id ?? null;
+    setRows((rs) => rs.map((r) => (r.id === row.id ? { ...r, category_id: next } : r)));
+    try {
+      await updateTransactionCategory(getSupabaseBrowserClient(), row.id, next);
+      setError(null);
+    } catch (e) {
+      setRows((rs) => rs.map((r) => (r.id === row.id ? { ...r, category_id: previous } : r)));
+      setError(e instanceof Error ? e.message : "Could not update the category.");
+    }
   }
 
   async function confirmDelete() {
@@ -138,7 +157,7 @@ export function TransactionsView() {
           <option value="none">Uncategorized</option>
           {categories.map((c) => (
             <option key={c.id} value={c.id}>
-              {c.name} ({c.type === "INCOME" ? "income" : "expense"})
+              {categoryLabel(c.name)} · {c.type === "INCOME" ? "รายรับ" : "รายจ่าย"}
             </option>
           ))}
         </Select>
@@ -186,8 +205,19 @@ export function TransactionsView() {
                     {formatDate(t.transaction_date)}
                     <div className="text-xs text-muted">{formatTime(t.transaction_time)}</div>
                   </td>
-                  <td className="px-3 py-2">{t.description}</td>
-                  <td className="px-3 py-2 text-muted">{catName(t.category_id)}</td>
+                  <td className="px-3 py-2">
+                    <div>{t.description}</div>
+                    <div className="mt-1.5">
+                      <CategoryChips
+                        categories={categories}
+                        type={t.transaction_type}
+                        value={t.category_id}
+                        label={`Category for ${t.description}`}
+                        onChange={(c) => void quickCategory(t, c)}
+                      />
+                    </div>
+                  </td>
+                  <td className="px-3 py-2 text-muted">{catLabel(t.category_id)}</td>
                   <td className={cn("whitespace-nowrap px-3 py-2 text-right font-medium", t.transaction_type === "INCOME" && "text-primary")}>
                     {t.transaction_type === "INCOME" ? "+" : "−"}
                     {formatSatang(numericToSatang(t.amount))}
@@ -340,7 +370,7 @@ function EditDialog({
             <option value="">Uncategorized</option>
             {categoriesForType(categories, type).map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name}
+                {categoryLabel(c.name)}
               </option>
             ))}
           </Select>

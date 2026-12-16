@@ -14,8 +14,10 @@ import { parseStatement } from "@/lib/pdf/parser-registry";
 import { UnsupportedStatementError, type ParsedStatement } from "@/lib/pdf/parser-types";
 import { validateStatementConsistency, type ConsistencyReport } from "@/lib/validation/statement-consistency";
 import { validateReviewRows } from "@/lib/validation/import-validation";
-import { findOverlappingTransactions } from "@/lib/utils/duplicates";
+import { splitNewTransactions } from "@/lib/utils/duplicates";
 import { fetchExistingInRange } from "@/lib/db/transactions";
+import { listAutoRules } from "@/lib/db/merchants";
+import { applyAutoCategories } from "@/lib/merchants/auto-categorize";
 import { DuplicateImportError, findImportByHash, saveImport } from "@/lib/db/imports";
 import { formatDate } from "@/lib/utils/date";
 import { formatSatang } from "@/lib/utils/money";
@@ -37,7 +39,10 @@ interface Loaded {
   fileHash: string;
   statement: ParsedStatement;
   consistency: ConsistencyReport;
-  overlapCount: number;
+  /** Rows in the PDF that were already imported earlier and are left out. */
+  skippedCount: number;
+  /** Rows that got a category from a merchant with Auto Categorization ON. */
+  autoCount: number;
 }
 
 export function ImportFlow() {
@@ -89,15 +94,18 @@ export function ImportFlow() {
       if (existingImport) {
         throw new DuplicateImportError();
       }
-      let overlapCount = 0;
-      if (statement.periodStart && statement.periodEnd) {
-        const existing = await fetchExistingInRange(supabase, statement.periodStart, statement.periodEnd);
-        overlapCount = findOverlappingTransactions(statement.transactions, existing).length;
+      const dates = statement.transactions.map((t) => t.date).sort();
+      const existing = await fetchExistingInRange(supabase, dates[0], dates[dates.length - 1]);
+      const split = splitNewTransactions(statement.transactions, existing);
+      const fresh = split.fresh;
+      const skippedCount = split.duplicates.length;
+      if (fresh.length === 0) {
+        throw new Error("All transactions in this statement have already been imported. There is nothing new to add.");
       }
 
-      setLoaded({ fileName: file.name, fileHash, statement, consistency, overlapCount });
-      setRows(
-        statement.transactions.map((t) => ({
+      const rules = await listAutoRules(supabase);
+      const auto = applyAutoCategories(
+        fresh.map((t) => ({
           id: t.id,
           date: t.date,
           time: t.time,
@@ -108,7 +116,10 @@ export function ImportFlow() {
           categoryId: null,
           selected: false,
         })),
+        rules,
       );
+      setLoaded({ fileName: file.name, fileHash, statement, consistency, skippedCount, autoCount: auto.applied });
+      setRows(auto.rows);
       setAcknowledged(false);
       setStage({ name: "review" });
     } catch (e) {
@@ -211,7 +222,7 @@ export function ImportFlow() {
               label="Period"
               value={statement.periodStart && statement.periodEnd ? `${formatDate(statement.periodStart)} – ${formatDate(statement.periodEnd)}` : "—"}
             />
-            <Info label="Transactions" value={String(statement.transactions.length)} />
+            <Info label="New transactions" value={`${rows.length} of ${statement.transactions.length}`} />
           </div>
           {consistency.status === "verified" ? (
             <Alert tone="success">
@@ -247,10 +258,16 @@ export function ImportFlow() {
               </ul>
             </Alert>
           ) : null}
-          {loaded.overlapCount > 0 ? (
-            <Alert tone="warning">
-              {loaded.overlapCount} of these transactions look identical to ones you already imported (same date, time, amount and
-              balance). Importing may create duplicates.
+          {loaded.skippedCount > 0 ? (
+            <Alert tone="info">
+              {loaded.skippedCount} transactions in this statement were already imported earlier, so they are left out. Only the{" "}
+              {rows.length} new ones are shown.
+            </Alert>
+          ) : null}
+          {loaded.autoCount > 0 ? (
+            <Alert tone="info">
+              {loaded.autoCount} transactions were categorized automatically by merchants with Auto Categorization ON. You can change
+              them below.
             </Alert>
           ) : null}
           {needsAck ? (

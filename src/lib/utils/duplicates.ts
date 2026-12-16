@@ -14,24 +14,37 @@ function key(date: string, time: string | null, type: string, amountSatang: numb
 }
 
 /**
- * Finds parsed rows that already exist in the database (same date, time, type, amount and
- * balance). A re-downloaded statement PDF has different bytes (so a different file hash) but the
- * same rows; this catches that case so the user can be warned.
+ * Splits parsed rows into ones that are new and ones already stored (same date, time, type,
+ * amount and balance). A re-downloaded or overlapping statement has different file bytes but
+ * repeats rows already imported. Matching is one-to-one, so two genuinely identical rows are
+ * only treated as duplicates if the database also holds two of them.
  */
-export function findOverlappingTransactions(
+export function splitNewTransactions(
   parsed: ParsedStatementTransaction[],
   existing: ExistingTransactionKey[],
-): ParsedStatementTransaction[] {
-  const seen = new Set(
-    existing.map((e) =>
-      key(
-        e.transaction_date,
-        e.transaction_time,
-        e.transaction_type,
-        numericToSatang(e.amount),
-        e.balance === null ? null : numericToSatang(e.balance),
-      ),
-    ),
-  );
-  return parsed.filter((p) => seen.has(key(p.date, p.time, p.type, p.amountSatang, p.balanceSatang)));
+): { fresh: ParsedStatementTransaction[]; duplicates: ParsedStatementTransaction[] } {
+  const remaining = new Map<string, number>();
+  for (const e of existing) {
+    const k = key(
+      e.transaction_date,
+      e.transaction_time,
+      e.transaction_type,
+      numericToSatang(e.amount),
+      e.balance === null ? null : numericToSatang(e.balance),
+    );
+    remaining.set(k, (remaining.get(k) ?? 0) + 1);
+  }
+  const fresh: ParsedStatementTransaction[] = [];
+  const duplicates: ParsedStatementTransaction[] = [];
+  for (const p of parsed) {
+    const k = key(p.date, p.time, p.type, p.amountSatang, p.balanceSatang);
+    const left = remaining.get(k) ?? 0;
+    if (left > 0) {
+      remaining.set(k, left - 1);
+      duplicates.push(p);
+    } else {
+      fresh.push(p);
+    }
+  }
+  return { fresh, duplicates };
 }

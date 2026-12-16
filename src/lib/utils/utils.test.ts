@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { numericToSatang, parseMoneyToSatang, parseUserAmountToSatang, satangToDecimalString } from "./money";
 import { isValidIsoDate, monthRange } from "./date";
-import { findOverlappingTransactions } from "./duplicates";
+import { splitNewTransactions } from "./duplicates";
 import { applyBulkCategory, clearSelection, selectAll, setRowCategory } from "./bulk-categorize";
 import { breakdownByCategory, monthlyTrend, summarize } from "./summary";
 import type { Category, ReviewTransaction } from "@/types";
@@ -107,13 +107,37 @@ describe("summaries", () => {
   });
 });
 
-describe("overlap detection", () => {
-  it("matches rows with identical date, time, type, amount and balance", () => {
-    const parsed = [
-      { id: "1", date: "2026-11-05", time: "10:00", description: "x", type: "EXPENSE" as const, amountSatang: 10050, balanceSatang: 89950, code: null, channel: null, page: 1 },
-      { id: "2", date: "2026-11-06", time: "10:00", description: "y", type: "INCOME" as const, amountSatang: 100, balanceSatang: 1, code: null, channel: null, page: 1 },
-    ];
-    const existing = [{ transaction_date: "2026-11-05", transaction_time: "10:00:00", transaction_type: "EXPENSE", amount: "100.50", balance: 899.5 }];
-    expect(findOverlappingTransactions(parsed, existing).map((p) => p.id)).toEqual(["1"]);
+describe("splitNewTransactions", () => {
+  const mk = (id: string, date: string, amountSatang: number, balanceSatang: number) => ({
+    id,
+    date,
+    time: "10:00",
+    description: id,
+    type: "EXPENSE" as const,
+    amountSatang,
+    balanceSatang,
+    code: null,
+    channel: null,
+    page: 1,
+  });
+  const stored = (date: string, amount: string, balance: number) => ({
+    transaction_date: date,
+    transaction_time: "10:00:00",
+    transaction_type: "EXPENSE",
+    amount,
+    balance,
+  });
+
+  it("keeps only rows that are not already stored", () => {
+    const parsed = [mk("old", "2026-11-05", 10050, 89950), mk("new", "2026-12-02", 500, 100)];
+    const { fresh, duplicates } = splitNewTransactions(parsed, [stored("2026-11-05", "100.50", 899.5)]);
+    expect(duplicates.map((p) => p.id)).toEqual(["old"]);
+    expect(fresh.map((p) => p.id)).toEqual(["new"]);
+  });
+  it("matches one-to-one so identical rows are not all swallowed by one stored row", () => {
+    const parsed = [mk("a", "2026-11-05", 100, 5), mk("b", "2026-11-05", 100, 5)];
+    const { fresh, duplicates } = splitNewTransactions(parsed, [stored("2026-11-05", "1.00", 0.05)]);
+    expect(duplicates).toHaveLength(1);
+    expect(fresh).toHaveLength(1);
   });
 });

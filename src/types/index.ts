@@ -10,6 +10,20 @@ export type TransactionRow = Omit<Tables<"transactions">, "transaction_type"> & 
   transaction_type: TransactionType;
 };
 
+/** A recurring merchant (>= 2 transactions) from the merchant_summaries view. */
+export interface Merchant {
+  id: string;
+  user_id: string;
+  transaction_type: TransactionType;
+  merchant_name: string;
+  normalized_name: string;
+  representative_description: string;
+  category_id: string | null;
+  auto_categorize: boolean;
+  transaction_count: number;
+  last_transaction_date: string | null;
+}
+
 export type StatementImportRow = Tables<"statement_imports">;
 
 /** A transaction in the import review table (before it is saved). */
@@ -26,4 +40,6 @@ export interface ReviewTransaction {
   balanceSatang: number | null;
   categoryId: string | null;
   selected: boolean;
+  /** Set when the category came from a merchant with Auto Categorization ON. */
+  autoCategorized?: boolean;
 }

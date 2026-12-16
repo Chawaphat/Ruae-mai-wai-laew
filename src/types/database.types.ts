@@ -45,6 +45,54 @@ export type Database = {
         }
         Relationships: []
       }
+      merchants: {
+        Row: {
+          auto_categorize: boolean
+          category_id: string | null
+          created_at: string
+          id: string
+          merchant_name: string
+          normalized_name: string
+          representative_description: string
+          transaction_type: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          auto_categorize?: boolean
+          category_id?: string | null
+          created_at?: string
+          id?: string
+          merchant_name: string
+          normalized_name: string
+          representative_description: string
+          transaction_type: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          auto_categorize?: boolean
+          category_id?: string | null
+          created_at?: string
+          id?: string
+          merchant_name?: string
+          normalized_name?: string
+          representative_description?: string
+          transaction_type?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "merchants_category_fkey"
+            columns: ["category_id", "user_id", "transaction_type"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id", "user_id", "type"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           created_at: string
@@ -113,6 +161,7 @@ export type Database = {
           description: string
           id: string
           import_id: string
+          merchant_id: string | null
           transaction_date: string
           transaction_time: string | null
           transaction_type: string
@@ -128,6 +177,7 @@ export type Database = {
           description?: string
           id?: string
           import_id: string
+          merchant_id?: string | null
           transaction_date: string
           transaction_time?: string | null
           transaction_type: string
@@ -142,6 +192,7 @@ export type Database = {
           description?: string
           id?: string
           import_id?: string
+          merchant_id?: string | null
           transaction_date?: string
           transaction_time?: string | null
           transaction_type?: string
@@ -163,16 +214,58 @@ export type Database = {
             referencedRelation: "statement_imports"
             referencedColumns: ["id", "user_id"]
           },
+          {
+            foreignKeyName: "transactions_merchant_fkey"
+            columns: ["merchant_id", "user_id", "transaction_type"]
+            isOneToOne: false
+            referencedRelation: "merchants"
+            referencedColumns: ["id", "user_id", "transaction_type"]
+          },
         ]
       }
     }
     Views: {
-      [_ in never]: never
+      merchant_summaries: {
+        Row: {
+          auto_categorize: boolean | null
+          category_id: string | null
+          created_at: string | null
+          id: string | null
+          last_transaction_date: string | null
+          merchant_name: string | null
+          normalized_name: string | null
+          representative_description: string | null
+          transaction_count: number | null
+          transaction_type: string | null
+          updated_at: string | null
+          user_id: string | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "merchants_category_fkey"
+            columns: ["category_id", "user_id", "transaction_type"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id", "user_id", "type"]
+          },
+        ]
+      }
     }
     Functions: {
       import_statement: {
         Args: { p_import: Json; p_transactions: Json }
         Returns: string
+      }
+      merchant_key: { Args: { p_description: string }; Returns: string }
+      refresh_merchants: { Args: { p_import_id?: string }; Returns: number }
+      update_merchant_category: {
+        Args: {
+          p_apply_to_transactions?: boolean
+          p_category_id: string
+          p_merchant_id: string
+        }
+        Returns: number
       }
     }
     Enums: {

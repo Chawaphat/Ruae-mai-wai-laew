@@ -58,6 +58,7 @@ The schema lives in `supabase/migrations/`, applied in filename order:
 | `…_enable_rls_and_policies.sql` | Row Level Security and per-user policies on every table |
 | `…_revoke_rls_auto_enable_execute.sql` | Removes API access to a helper function |
 | `…_fk_indexes_and_import_rpc.sql` | Composite foreign-key indexes and the atomic `import_statement` function |
+| `…_merchants_and_auto_categorization.sql` | `merchants` table, `transactions.merchant_id`, `merchant_summaries` view, merchant-aware `import_statement`, `refresh_merchants`, `update_merchant_category` |
 
 Apply them to a **new** Supabase project with either method:
 
@@ -102,15 +103,29 @@ Before opening a PR or deploying, run: `npm run typecheck && npm run lint && npm
 5. In Supabase **Authentication → URL Configuration**, set the Site URL to the Vercel URL and add it to the redirect URLs.
 6. Open the deployed site, create an account, and import a statement.
 
+## Merchants and Auto Categorization
+
+- A **merchant** is a description that appears on **at least 2 transactions** of the same type (income/expense).
+  Matching uses `public.merchant_key()` (SQL) / `merchantKey()` (`src/lib/merchants/normalize.ts`): Unicode normalisation,
+  trimmed and collapsed whitespace, lower case. Nothing else is stripped, so different branches, account numbers or
+  recipients stay separate merchants. Merchants are registered during import (and linked to their transactions).
+- **Auto Categorization is OFF for every new merchant.** It can only be turned ON once the merchant has a category.
+  When ON, new imported rows of that merchant get its category; categories you already chose are never overwritten.
+  Removing/deleting the merchant's category turns Auto OFF.
+- Changing a merchant's category asks whether to also update its existing transactions (atomic `update_merchant_category`).
+- Editing a transaction's description or type unlinks it from its merchant.
+- `supabase/tests/merchants.test.sql` is a rollback-only database test (RLS, auto rules, bulk update, duplicates).
+
 ## Project structure
 
 ```
 src/
-  app/            Routes: login, and (app)/ group → dashboard, import, transactions, categories, settings
+  app/            Routes: login, and (app)/ group → dashboard, import, transactions, categories, merchants, settings
   components/     UI by feature (import, dashboard, transactions, categories, layout, ui)
   hooks/          Client hooks (categories, current user)
   lib/
-    db/           Supabase queries (categories, transactions, imports, profile)
+    db/           Supabase queries (categories, transactions, imports, merchants, profile)
+    merchants/    Merchant matching key and import-time auto-categorize preview
     pdf/          PDF.js extraction, password handling, SCB parser, parser registry
     supabase/     Browser client, session refresh for the proxy, env config
     utils/        Money (integer satang), dates, summaries, bulk categorization, duplicate detection
@@ -118,6 +133,7 @@ src/
   proxy.ts        Protects private routes (redirects to /login)
   types/          App types and generated database types
 supabase/migrations/   Database schema, RLS, functions
+supabase/tests/        Rollback-only SQL tests
 scripts/               PDF.js worker copy
 ```
 

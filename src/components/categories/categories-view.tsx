@@ -8,7 +8,8 @@ import { CategoryIcon } from "./category-icon";
 import { useCategories } from "@/hooks/use-categories";
 import { useUser } from "@/hooks/use-user-id";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import { createCategory, deleteCategory, updateCategory } from "@/lib/db/categories";
+import { countCategoryUsage, createCategory, deleteCategory, updateCategory } from "@/lib/db/categories";
+import { categoryLabel } from "@/lib/utils/category-label";
 import { CATEGORY_COLORS, CATEGORY_ICONS, categorySchema } from "@/lib/validation/category";
 import type { Category, TransactionType } from "@/types";
 
@@ -20,6 +21,17 @@ export function CategoriesView() {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [deleting, setDeleting] = useState<Category | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [usage, setUsage] = useState<number | null>(null);
+
+  async function askDelete(category: Category) {
+    setUsage(null);
+    setDeleting(category);
+    try {
+      setUsage(await countCategoryUsage(getSupabaseBrowserClient(), category.id));
+    } catch {
+      setUsage(null);
+    }
+  }
 
   async function confirmDelete() {
     if (!deleting) return;
@@ -47,11 +59,11 @@ export function CategoriesView() {
           .map((c) => (
             <li key={c.id} className="flex items-center gap-3 py-2">
               <CategoryIcon name={c.icon} color={c.color} />
-              <span className="min-w-0 flex-1 truncate text-sm">{c.name}</span>
+              <span className="min-w-0 flex-1 truncate text-sm">{categoryLabel(c.name)}</span>
               <Button variant="ghost" aria-label={`Edit ${c.name}`} onClick={() => setEditor({ mode: "edit", category: c })}>
                 <Pencil className="size-4" aria-hidden />
               </Button>
-              <Button variant="ghost" aria-label={`Delete ${c.name}`} onClick={() => setDeleting(c)}>
+              <Button variant="ghost" aria-label={`Delete ${c.name}`} onClick={() => void askDelete(c)}>
                 <Trash2 className="size-4 text-danger" aria-hidden />
               </Button>
             </li>
@@ -86,12 +98,19 @@ export function CategoriesView() {
 
       {deleting ? (
         <Dialog title="Delete category?" onClose={() => setDeleting(null)}>
-          <p className="text-sm">“{deleting.name}” will be deleted. Categories still used by transactions cannot be deleted.</p>
+          <p className="text-sm">“{deleting.name}” will be deleted.</p>
+          <p className="mt-2 text-sm text-muted">
+            {usage === null
+              ? "Checking how many transactions use it…"
+              : usage === 0
+                ? "No transactions use this category."
+                : `${usage} transaction${usage === 1 ? "" : "s"} use it and will become Uncategorized. They are not deleted.`}
+          </p>
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setDeleting(null)}>
               Cancel
             </Button>
-            <Button variant="danger" onClick={confirmDelete}>
+            <Button variant="danger" onClick={confirmDelete} disabled={usage === null}>
               Delete
             </Button>
           </div>
