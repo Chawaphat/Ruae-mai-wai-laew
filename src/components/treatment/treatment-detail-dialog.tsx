@@ -12,6 +12,7 @@ import {
   listAssignableTransactions,
   listTreatmentAllocations,
   listTreatments,
+  setTreatmentAcknowledged,
   setTreatmentCancelled,
   unlinkTransaction,
   type AllocationView,
@@ -115,7 +116,9 @@ export function TreatmentDetailDialog({ treatmentId, onClose, onChanged }: { tre
                 {treatment.expected_amount ? ` · expected ${formatSatang(numericToSatang(treatment.expected_amount))}` : ""}
               </span>
             </div>
-            <p className="text-muted">{STATUS_HELP[treatment.status]}</p>
+            <p className="text-muted">
+              {treatment.is_acknowledged ? "You marked this transfer as completed, so it is treated as accounted for." : STATUS_HELP[treatment.status]}
+            </p>
             {treatment.note ? <p>{treatment.note}</p> : null}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               <Stat label="Received" value={treatment.received_total} />
@@ -177,6 +180,16 @@ export function TreatmentDetailDialog({ treatmentId, onClose, onChanged }: { tre
               {!treatment.is_cancelled ? (
                 <Button variant="secondary" onClick={() => setPicking((p) => !p)}>
                   {picking ? "Hide linking" : "Link a transaction"}
+                </Button>
+              ) : null}
+              {treatment.kind === "TRANSFER" && !treatment.is_cancelled && (treatment.allocation_count > 0 || treatment.is_acknowledged) ? (
+                <Button
+                  variant="secondary"
+                  disabled={busy}
+                  title="Use this when the other side of the transfer is not imported (e.g. another bank). It will count as completed and no longer as unmatched."
+                  onClick={() => void run(() => setTreatmentAcknowledged(supabase, treatmentId, !treatment.is_acknowledged))}
+                >
+                  {treatment.is_acknowledged ? "Reopen" : "Mark as completed"}
                 </Button>
               ) : null}
               <Button variant="secondary" onClick={() => setEditing(true)}>

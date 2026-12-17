@@ -16,7 +16,7 @@ import { validateStatementConsistency, type ConsistencyReport } from "@/lib/vali
 import { validateReviewRows } from "@/lib/validation/import-validation";
 import { splitNewTransactions } from "@/lib/utils/duplicates";
 import { fetchExistingInRange } from "@/lib/db/transactions";
-import { listAutoRules } from "@/lib/db/merchants";
+import { listAutoRules, listMerchantNames } from "@/lib/db/merchants";
 import { applyAutoCategories } from "@/lib/merchants/auto-categorize";
 import { DuplicateImportError, findImportByHash, saveImport } from "@/lib/db/imports";
 import { formatDate } from "@/lib/utils/date";
@@ -54,6 +54,7 @@ export function ImportFlow() {
   const [password, setPassword] = useState("");
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [rows, setRows] = useState<ReviewTransaction[]>([]);
+  const [merchantNames, setMerchantNames] = useState<Record<string, string>>({});
   const [acknowledged, setAcknowledged] = useState(false);
   const [rowErrors, setRowErrors] = useState<Record<string, string[]>>({});
 
@@ -104,6 +105,7 @@ export function ImportFlow() {
       }
 
       const rules = await listAutoRules(supabase);
+      setMerchantNames(await listMerchantNames(supabase).catch(() => ({})));
       const auto = applyAutoCategories(
         fresh.map((t) => ({
           id: t.id,
@@ -280,7 +282,7 @@ export function ImportFlow() {
         {categoriesError ? <Alert tone="danger">{categoriesError}</Alert> : null}
         {rowErrors._ ? <Alert tone="danger">{rowErrors._[0]}</Alert> : null}
 
-        <ReviewTable rows={rows} categories={categories} errors={rowErrors} mismatchedIds={mismatched} onChange={setRows} />
+        <ReviewTable merchantNames={merchantNames} rows={rows} categories={categories} errors={rowErrors} mismatchedIds={mismatched} onChange={setRows} />
 
         {error ? <Alert tone="danger">{error}</Alert> : null}
         <div className="flex flex-wrap items-center gap-2">

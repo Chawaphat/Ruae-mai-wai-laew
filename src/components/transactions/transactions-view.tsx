@@ -33,6 +33,7 @@ export function TransactionsView() {
   const [month, setMonth] = useState<number | null>(now.getMonth() + 1);
   const [type, setType] = useState<TransactionType | "">("");
   const [categoryId, setCategoryId] = useState("");
+  const [hideTreatment, setHideTreatment] = useState<"" | "PASS_THROUGH" | "TRANSFER" | "REIMBURSEMENT" | "ALL">("");
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [sortField, setSortField] = useState<SortField>("transaction_date");
@@ -71,6 +72,7 @@ export function TransactionsView() {
       month,
       type: type || null,
       categoryId: categoryId || null,
+      hideTreatment: hideTreatment || null,
       search,
       sortField,
       ascending,
@@ -96,7 +98,7 @@ export function TransactionsView() {
     return () => {
       active = false;
     };
-  }, [year, month, type, categoryId, search, sortField, ascending, page, version]);
+  }, [year, month, type, categoryId, hideTreatment, search, sortField, ascending, page, version]);
 
   const reload = useCallback(() => setVersion((v) => v + 1), []);
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -186,6 +188,21 @@ export function TransactionsView() {
             </option>
           ))}
         </Select>
+        <Select
+          aria-label="Treatment"
+          className="w-64"
+          value={hideTreatment}
+          onChange={(e) => {
+            setHideTreatment(e.target.value as typeof hideTreatment);
+            setPage(1);
+          }}
+        >
+          <option value="">Show all treatments</option>
+          <option value="PASS_THROUGH">Hide Pass-through</option>
+          <option value="TRANSFER">Hide Own-account transfer</option>
+          <option value="REIMBURSEMENT">Hide Reimbursement (fully linked)</option>
+          <option value="ALL">Hide all</option>
+        </Select>
         <Input
           aria-label="Search descriptions"
           placeholder="Search description"
@@ -232,7 +249,13 @@ export function TransactionsView() {
                   </td>
                   <td className="px-3 py-2">
                     <div>
-                      {t.description}
+                      {t.contact_name ? (
+                        <span title={t.description} className="font-medium">
+                          {t.contact_name}
+                        </span>
+                      ) : (
+                        t.description
+                      )}
                       {sharedIds.has(t.id) ? (
                         <button type="button" className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-medium text-primary" onClick={() => setViewShared(sharedIds.get(t.id) ?? null)}>
                           Shared
@@ -256,15 +279,19 @@ export function TransactionsView() {
                         </span>
                       ) : null}
                     </div>
-                    <div className="mt-1.5">
-                      <CategoryChips
-                        categories={categories}
-                        type={t.transaction_type}
-                        value={t.category_id}
-                        label={`Category for ${t.description}`}
-                        onChange={(c) => void quickCategory(t, c)}
-                      />
-                    </div>
+                    {t.transaction_type === "INCOME" && (linked.get(t.id) ?? 0) >= numericToSatang(t.amount) ? (
+                      <p className="mt-1.5 text-xs text-muted">Fully linked to shared expenses, so no category is needed.</p>
+                    ) : (
+                      <div className="mt-1.5">
+                        <CategoryChips
+                          categories={categories}
+                          type={t.transaction_type}
+                          value={t.category_id}
+                          label={`Category for ${t.description}`}
+                          onChange={(c) => void quickCategory(t, c)}
+                        />
+                      </div>
+                    )}
                   </td>
                   <td className="px-3 py-2 text-muted">{catLabel(t.category_id)}</td>
                   <td className={cn("whitespace-nowrap px-3 py-2 text-right font-medium", t.transaction_type === "INCOME" && "text-primary")}>

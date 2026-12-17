@@ -8,9 +8,12 @@ import { formatDate, formatTime } from "@/lib/utils/date";
 import { formatSatang } from "@/lib/utils/money";
 import { categoryLabel } from "@/lib/utils/category-label";
 import { cn } from "@/lib/utils/cn";
+import { merchantKey } from "@/lib/merchants/normalize";
 import type { Category, ReviewTransaction } from "@/types";
 
 interface Props {
+  /** Known merchants, keyed "TYPE|normalized_name" -> display name. */
+  merchantNames?: Record<string, string>;
   rows: ReviewTransaction[];
   categories: Category[];
   errors: Record<string, string[]>;
@@ -18,7 +21,7 @@ interface Props {
   onChange: (rows: ReviewTransaction[]) => void;
 }
 
-export function ReviewTable({ rows, categories, errors, mismatchedIds, onChange }: Props) {
+export function ReviewTable({ merchantNames, rows, categories, errors, mismatchedIds, onChange }: Props) {
   const [bulkId, setBulkId] = useState("");
   const [bulkNote, setBulkNote] = useState<string | null>(null);
   const selected = countSelected(rows);
@@ -128,6 +131,9 @@ export function ReviewTable({ rows, categories, errors, mismatchedIds, onChange 
                         {m}
                       </p>
                     ))}
+                    {merchantNames?.[`${row.type}|${merchantKey(row.description)}`] ? (
+                      <p className="text-xs text-muted">Merchant: {merchantNames[`${row.type}|${merchantKey(row.description)}`]}</p>
+                    ) : null}
                     {mismatch ? <p className="text-xs text-warning">Balance does not match the statement here.</p> : null}
                   </td>
                   <td className="px-3 py-2 align-top">

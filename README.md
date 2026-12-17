@@ -63,6 +63,9 @@ The schema lives in `supabase/migrations/`, applied in filename order:
 | `…_shared_expenses_user_index.sql` | Index on `expense_splits.user_id` |
 | `20261216171951_transaction_treatment.sql` | `treatments`, `transaction_allocations`, capacity triggers, `set_transaction_allocations` / `set_treatment_cancelled`, `treatment_summaries`, `treatment_allocation_report`, treatment-aware `transaction_report`, RLS |
 | `20261216172046_treatment_summaries_completed_rule.sql` | Status rule: COMPLETED once paid ≥ received |
+| `20261217151129_merchant_transfer_treatment.sql` | Merchant → own-account transfer treatment (auto-link on import) and `is_acknowledged` (Mark as completed) |
+| `20261217152935_savings_accounts_and_merchant_rename.sql` | Savings accounts + balance snapshots, `treatments.savings_account_id`, `savings_account_summaries` view, merchant rename grant |
+| `20261217153305_savings_balances_fk_index.sql` | Covering index for the savings balances foreign key |
 
 Apply them to a **new** Supabase project with either method:
 

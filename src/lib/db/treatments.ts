@@ -19,6 +19,8 @@ export interface TreatmentSummary {
   expected_amount: number | null;
   note: string | null;
   is_cancelled: boolean;
+  /** Own-account transfers only: the user accepted it as accounted for. */
+  is_acknowledged: boolean;
   created_at: string;
   updated_at: string;
   allocation_count: number;
@@ -42,6 +44,8 @@ export interface TreatmentInput {
   contactId: string | null;
   expectedSatang: number | null;
   note: string;
+  /** Own-account transfers only. */
+  savingsAccountId?: string | null;
 }
 
 /** A slice of a bank transaction, with the details needed to show it. */
@@ -58,7 +62,7 @@ export interface AllocationView {
 }
 
 const SUMMARY_COLUMNS =
-  "id, kind, title, contact_id, contact_name, expected_amount, note, is_cancelled, created_at, updated_at, allocation_count, received_total, paid_total, held_amount, unreimbursed_amount, settled_amount, excess_amount, remaining_balance, status";
+  "id, kind, title, contact_id, contact_name, expected_amount, note, is_cancelled, is_acknowledged, created_at, updated_at, allocation_count, received_total, paid_total, held_amount, unreimbursed_amount, settled_amount, excess_amount, remaining_balance, status";
 
 export async function listTreatments(supabase: AppSupabaseClient): Promise<TreatmentSummary[]> {
   const all: TreatmentSummary[] = [];
@@ -92,6 +96,7 @@ export async function createTreatment(supabase: AppSupabaseClient, input: Treatm
       contact_id: input.contactId,
       expected_amount: input.expectedSatang ? Number(satangToDecimalString(input.expectedSatang)) : null,
       note: input.note.trim() || null,
+      savings_account_id: input.kind === "TRANSFER" ? (input.savingsAccountId ?? null) : null,
     })
     .select("id")
     .single();
@@ -111,6 +116,7 @@ export async function updateTreatment(
       contact_id: input.contactId,
       expected_amount: input.expectedSatang ? Number(satangToDecimalString(input.expectedSatang)) : null,
       note: input.note.trim() || null,
+      ...(input.savingsAccountId !== undefined ? { savings_account_id: input.savingsAccountId } : {}),
     })
     .eq("id", id);
   if (error) throw friendly(error, "Could not update the treatment.");
@@ -283,7 +289,7 @@ export async function fetchAllocationReport(
   return all;
 }
 
-/** All-time money in active treatments that is not yet matched (held or unreimbursed). */
+/** All-time money in active treatments that is not yet matched (held or unreimbursed); acknowledged transfers are excluded. */
 export async function fetchUnmatchedSatang(supabase: AppSupabaseClient): Promise<number> {
   let total = 0;
   for (let offset = 0; ; offset += PAGE) {
@@ -291,6 +297,7 @@ export async function fetchUnmatchedSatang(supabase: AppSupabaseClient): Promise
       .from("treatment_summaries")
       .select("held_amount, unreimbursed_amount")
       .eq("is_cancelled", false)
+      .eq("is_acknowledged", false)
       .order("id")
       .range(offset, offset + PAGE - 1);
     if (error) throw new DbError("Could not load treatments.", error.code);
@@ -356,4 +363,19 @@ export async function treatmentTagsFor(supabase: AppSupabaseClient, transactionI
     out.set(s.transaction_id, list);
   }
   return out;
+}
+
+/** Own-account transfers only: accept the transfer as accounted for (COMPLETED), or reopen it. */
+export async function setTreatmentAcknowledged(supabase: AppSupabaseClient, id: string, acknowledged: boolean): Promise<void> {
+  const { error } = await supabase.from("treatments").update({ is_acknowledged: acknowledged }).eq("id", id);
+  if (error) {
+    if (error.code === "23514") throw new DbError("Only own-account transfers can be marked as completed.", error.code);
+    throw friendly(error, "Could not update the treatment.");
+  }
+}
+
+export async function getTreatmentSavingsAccount(supabase: AppSupabaseClient, id: string): Promise<string | null> {
+  const { data, error } = await supabase.from("treatments").select("savings_account_id").eq("id", id).maybeSingle();
+  if (error) throw friendly(error, "Could not load the treatment.");
+  return data?.savings_account_id ?? null;
 }

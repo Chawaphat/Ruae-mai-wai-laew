@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Archive, ArchiveRestore, History, Pencil } from "lucide-react";
+import { Archive, ArchiveRestore, History, Landmark, Pencil, X } from "lucide-react";
 import { Alert, Button, Card, EmptyState, Field, Input, PageHeader, Spinner } from "@/components/ui";
 import { Dialog } from "@/components/ui/dialog";
 import { StatusBadge } from "@/components/shared/status-badge";
 import { SettlementsDialog } from "@/components/shared/settlements-dialog";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { linkContactToDescription, listAllMerchantAccounts, listUnmatchedAccounts, setMerchantContact, type ContactAccount, type UnmatchedAccount } from "@/lib/db/merchants";
 import {
   createContact,
   listContactBalances,
@@ -40,12 +41,15 @@ export function ContactsView() {
   const [showArchived, setShowArchived] = useState(false);
   const [editing, setEditing] = useState<Contact | "new" | null>(null);
   const [history, setHistory] = useState<Contact | null>(null);
+  const [accounts, setAccounts] = useState<ContactAccount[]>([]);
+  const [linking, setLinking] = useState<Contact | null>(null);
 
   const load = useCallback(async () => {
     const supabase = getSupabaseBrowserClient();
     try {
-      const [c, b] = await Promise.all([listContacts(supabase), listContactBalances(supabase)]);
+      const [c, b, a] = await Promise.all([listContacts(supabase), listContactBalances(supabase), listAllMerchantAccounts(supabase)]);
       setContacts(c);
+      setAccounts(a);
       setBalances(b);
       setError(null);
     } catch (e) {
@@ -93,13 +97,14 @@ export function ContactsView() {
       {!loading && visible.length === 0 ? <EmptyState title="No contacts" description="Add someone to start splitting expenses." /> : null}
       {visible.length > 0 ? (
         <div className="overflow-x-auto rounded-xl border border-border bg-surface">
-          <table className="w-full min-w-[560px] text-left text-sm">
+          <table className="w-full min-w-[720px] text-left text-sm">
             <thead className="border-b border-border bg-background text-xs uppercase text-muted">
               <tr>
                 <th className="px-3 py-2">Name</th>
+                <th className="px-3 py-2">Linked accounts</th>
                 <th className="px-3 py-2 text-right">Outstanding</th>
                 <th className="px-3 py-2">Status</th>
-                <th className="w-32 px-3 py-2">
+                <th className="w-40 px-3 py-2">
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>
@@ -117,6 +122,21 @@ export function ContactsView() {
                       </div>
                       {c.note ? <div className="text-xs text-muted">{c.note}</div> : null}
                     </td>
+                    <td className="px-3 py-2">
+                      {accounts.filter((a) => a.contact_id === c.id).length === 0 ? (
+                        <span className="text-xs text-muted">None</span>
+                      ) : (
+                        <div className="flex flex-wrap gap-1">
+                          {accounts
+                            .filter((a) => a.contact_id === c.id)
+                            .map((a) => (
+                              <span key={a.id} title={a.representative_description} className="max-w-48 truncate rounded-full bg-background px-2 py-0.5 text-xs">
+                                {a.representative_description}
+                              </span>
+                            ))}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-3 py-2 text-right font-medium">{formatSatang(outstanding)}</td>
                     <td className="px-3 py-2">
                       <span className={cn("text-xs font-medium", outstanding > 0 ? "text-danger" : "text-primary")}>
@@ -127,6 +147,9 @@ export function ContactsView() {
                       <div className="flex gap-1">
                         <Button variant="ghost" aria-label={`History for ${c.name}`} onClick={() => setHistory(c)}>
                           <History className="size-4" aria-hidden />
+                        </Button>
+                        <Button variant="ghost" aria-label={`Linked accounts of ${c.name}`} title="Link statement accounts" onClick={() => setLinking(c)}>
+                          <Landmark className="size-4" aria-hidden />
                         </Button>
                         <Button variant="ghost" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}>
                           <Pencil className="size-4" aria-hidden />
@@ -154,6 +177,7 @@ export function ContactsView() {
           }}
         />
       ) : null}
+      {linking ? <AccountsDialog contact={linking} accounts={accounts} onClose={() => setLinking(null)} onChanged={() => void load()} /> : null}
       {history ? <HistoryDialog contact={history} onClose={() => setHistory(null)} onChanged={() => void load()} /> : null}
     </>
   );
@@ -284,6 +308,128 @@ function HistoryDialog({ contact, onClose, onChanged }: { contact: Contact; onCl
         <Button variant="secondary" onClick={onClose}>
           Close
         </Button>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Links statement accounts (merchants) to a contact; a contact may have several. */
+function AccountsDialog({ contact, accounts, onClose, onChanged }: { contact: Contact; accounts: ContactAccount[]; onClose: () => void; onChanged: () => void }) {
+  const [search, setSearch] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [unmatched, setUnmatched] = useState<UnmatchedAccount[]>([]);
+  const linked = accounts.filter((a) => a.contact_id === contact.id);
+
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      listUnmatchedAccounts(getSupabaseBrowserClient(), search)
+        .then((u) => active && setUnmatched(u.slice(0, 30)))
+        .catch((e) => active && setError(e instanceof Error ? e.message : "Could not search statement text."));
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [search, accounts]);
+  const q = search.trim().toLowerCase();
+  const candidates = accounts
+    .filter((a) => a.contact_id !== contact.id && (!q || a.representative_description.toLowerCase().includes(q) || a.merchant_name.toLowerCase().includes(q)))
+    .slice(0, 30);
+
+  async function change(account: ContactAccount, contactId: string | null) {
+    setBusy(true);
+    try {
+      await setMerchantContact(getSupabaseBrowserClient(), account.id, contactId);
+      setError(null);
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not update the account.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function linkDescription(u: UnmatchedAccount) {
+    setBusy(true);
+    try {
+      await linkContactToDescription(getSupabaseBrowserClient(), contact.id, u.transaction_type, u.description);
+      setError(null);
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not link the account.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const typeBadge = (a: ContactAccount) => (
+    <span className={cn("rounded-full px-2 py-0.5 text-xs", a.transaction_type === "INCOME" ? "bg-primary-soft text-primary" : "bg-danger-soft text-danger")}>
+      {a.transaction_type === "INCOME" ? "Income" : "Expense"}
+    </span>
+  );
+
+  return (
+    <Dialog title={`Statement accounts of ${contact.name}`} onClose={onClose} wide>
+      <div className="space-y-4 text-sm">
+        <p className="text-xs text-muted">Transactions from linked accounts show this contact&apos;s name instead of the long statement text (hover to see the real one), now and in future imports.</p>
+        {error ? <Alert tone="danger">{error}</Alert> : null}
+        <div>
+          <div className="mb-1 text-xs uppercase text-muted">Linked ({linked.length})</div>
+          {linked.length === 0 ? <p className="text-muted">No accounts linked yet.</p> : null}
+          <ul className="divide-y divide-border rounded-lg border border-border">
+            {linked.map((a) => (
+              <li key={a.id} className="flex items-center gap-2 px-3 py-2">
+                <span className="min-w-0 flex-1 break-words">{a.representative_description}</span>
+                {typeBadge(a)}
+                <Button variant="ghost" disabled={busy} aria-label={`Unlink ${a.representative_description}`} onClick={() => void change(a, null)}>
+                  <X className="size-4" aria-hidden />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <div className="mb-1 text-xs uppercase text-muted">Add an account</div>
+          <Input aria-label="Search statement accounts" placeholder="Search statement text" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <ul className="mt-2 max-h-60 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+            {candidates.map((a) => (
+              <li key={a.id} className="flex items-center gap-2 px-3 py-2">
+                <span className="min-w-0 flex-1 break-words">
+                  {a.representative_description}
+                  {a.contact_id ? <span className="block text-xs text-muted">Currently linked to another contact</span> : null}
+                </span>
+                {typeBadge(a)}
+                <Button variant="secondary" disabled={busy} onClick={() => void change(a, contact.id)}>
+                  Link
+                </Button>
+              </li>
+            ))}
+            {unmatched.map((u) => (
+              <li key={`${u.transaction_type}|${u.description}`} className="flex items-center gap-2 px-3 py-2">
+                <span className="min-w-0 flex-1 break-words">
+                  {u.description}
+                  <span className="block text-xs text-muted">
+                    {u.count} transaction{u.count === 1 ? "" : "s"} · not a recurring merchant yet
+                  </span>
+                </span>
+                <span className={cn("rounded-full px-2 py-0.5 text-xs", u.transaction_type === "INCOME" ? "bg-primary-soft text-primary" : "bg-danger-soft text-danger")}>
+                  {u.transaction_type === "INCOME" ? "Income" : "Expense"}
+                </span>
+                <Button variant="secondary" disabled={busy} onClick={() => void linkDescription(u)}>
+                  Link
+                </Button>
+              </li>
+            ))}
+            {candidates.length === 0 && unmatched.length === 0 ? <li className="px-3 py-2 text-muted">No matching accounts.</li> : null}
+          </ul>
+        </div>
+        <div className="flex justify-end">
+          <Button variant="secondary" onClick={onClose}>
+            Close
+          </Button>
+        </div>
       </div>
     </Dialog>
   );

@@ -43,7 +43,7 @@ export function TreatmentView() {
     () => ({
       received: active.reduce((a, t) => a + sat(t.received_total), 0),
       paid: active.reduce((a, t) => a + sat(t.paid_total), 0),
-      unmatched: active.reduce((a, t) => a + sat(t.held_amount) + sat(t.unreimbursed_amount), 0),
+      unmatched: active.filter((t) => !t.is_acknowledged).reduce((a, t) => a + sat(t.held_amount) + sat(t.unreimbursed_amount), 0),
       pending: active.filter((t) => t.status === "PENDING" || t.status === "PARTIAL" || t.status === "UNBALANCED").length,
       completed: active.filter((t) => t.status === "COMPLETED").length,
     }),

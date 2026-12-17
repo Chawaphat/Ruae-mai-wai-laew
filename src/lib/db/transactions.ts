@@ -12,6 +12,8 @@ export interface TransactionFilters {
   type: TransactionType | null;
   categoryId: string | "none" | null;
   search: string;
+  /** Hides transactions linked to an active treatment of this kind, fully repaid reimbursements, or all of them. */
+  hideTreatment?: "PASS_THROUGH" | "TRANSFER" | "REIMBURSEMENT" | "ALL" | null;
 }
 
 export type SortField = "transaction_date" | "amount";
@@ -33,21 +35,30 @@ export function escapeLike(text: string): string {
   return text.replace(/[\\%_]/g, (c) => `\\${c}`);
 }
 
+/** PostgREST `or` filter matching the statement text or the linked contact's name; the value is quoted so commas and parentheses are safe. */
+export function descriptionOrContactFilter(text: string): string {
+  const pattern = `%${escapeLike(text)}%`.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  return `description.ilike."${pattern}",contact_name.ilike."${pattern}"`;
+}
+
 export async function queryTransactions(
   supabase: AppSupabaseClient,
   q: TransactionQuery,
 ): Promise<{ rows: TransactionRow[]; total: number }> {
   const { from, to } = dateRange(q.year, q.month);
   let query = supabase
-    .from("transactions")
+    .from("transaction_list")
     .select("*", { count: "exact" })
     .gte("transaction_date", from)
     .lt("transaction_date", to);
   if (q.type) query = query.eq("transaction_type", q.type);
   if (q.categoryId === "none") query = query.is("category_id", null);
   else if (q.categoryId) query = query.eq("category_id", q.categoryId);
+  if (q.hideTreatment === "PASS_THROUGH" || q.hideTreatment === "ALL") query = query.eq("has_pass_through", false);
+  if (q.hideTreatment === "TRANSFER" || q.hideTreatment === "ALL") query = query.eq("has_transfer", false);
+  if (q.hideTreatment === "REIMBURSEMENT" || q.hideTreatment === "ALL") query = query.eq("is_fully_reimbursed", false);
   const search = q.search.trim();
-  if (search) query = query.ilike("description", `%${escapeLike(search)}%`);
+  if (search) query = query.or(descriptionOrContactFilter(search));
 
   query = query.order(q.sortField, { ascending: q.ascending });
   if (q.sortField === "transaction_date") {
@@ -58,7 +69,7 @@ export async function queryTransactions(
   const start = (q.page - 1) * q.pageSize;
   const { data, error, count } = await query.range(start, start + q.pageSize - 1);
   if (error) throw new DbError("Could not load transactions.", error.code);
-  return { rows: data as TransactionRow[], total: count ?? 0 };
+  return { rows: data as unknown as TransactionRow[], total: count ?? 0 };
 }
 
 export interface SummaryRow {

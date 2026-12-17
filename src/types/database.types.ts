@@ -49,12 +49,15 @@ export type Database = {
         Row: {
           auto_categorize: boolean
           category_id: string | null
+          contact_id: string | null
           created_at: string
           id: string
+          is_hidden: boolean
           merchant_name: string
           normalized_name: string
           representative_description: string
           transaction_type: string
+          treatment_id: string | null
           updated_at: string
           user_id: string
         }
@@ -62,24 +65,30 @@ export type Database = {
         Insert: {
           auto_categorize?: boolean
           category_id?: string | null
+          contact_id?: string | null
           created_at?: string
           id?: string
+          is_hidden?: boolean
           merchant_name: string
           normalized_name: string
           representative_description: string
           transaction_type: string
+          treatment_id?: string | null
           updated_at?: string
           user_id: string
         }
         Update: {
           auto_categorize?: boolean
           category_id?: string | null
+          contact_id?: string | null
           created_at?: string
           id?: string
+          is_hidden?: boolean
           merchant_name?: string
           normalized_name?: string
           representative_description?: string
           transaction_type?: string
+          treatment_id?: string | null
           updated_at?: string
           user_id?: string
         }
@@ -410,9 +419,11 @@ export type Database = {
           created_at: string
           expected_amount: number | null
           id: string
+          is_acknowledged: boolean
           is_cancelled: boolean
           kind: string
           note: string | null
+          savings_account_id: string | null
           title: string
           updated_at: string
           user_id: string
@@ -423,9 +434,11 @@ export type Database = {
           created_at?: string
           expected_amount?: number | null
           id?: string
+          is_acknowledged?: boolean
           is_cancelled?: boolean
           kind: string
           note?: string | null
+          savings_account_id?: string | null
           title: string
           updated_at?: string
           user_id: string
@@ -436,29 +449,85 @@ export type Database = {
           created_at?: string
           expected_amount?: number | null
           id?: string
+          is_acknowledged?: boolean
           is_cancelled?: boolean
           kind?: string
           note?: string | null
+          savings_account_id?: string | null
           title?: string
           updated_at?: string
           user_id?: string
         }
         Relationships: []
       }
+      savings_accounts: {
+        Row: { created_at: string; id: string; is_archived: boolean; name: string; note: string | null; updated_at: string; user_id: string }
+        Insert: { created_at?: string; id?: string; is_archived?: boolean; name: string; note?: string | null; updated_at?: string; user_id: string }
+        Update: { created_at?: string; id?: string; is_archived?: boolean; name?: string; note?: string | null; updated_at?: string; user_id?: string }
+        Relationships: []
+      }
+      savings_balances: {
+        Row: { account_id: string; as_of: string; balance: number; created_at: string; id: string; user_id: string }
+        Insert: { account_id: string; as_of: string; balance: number; created_at?: string; id?: string; user_id: string }
+        Update: { account_id?: string; as_of?: string; balance?: number; created_at?: string; id?: string; user_id?: string }
+        Relationships: []
+      }
     }
     Views: {
+      savings_account_summaries: {
+        Row: {
+          created_at: string | null
+          deposited: number | null
+          estimated_balance: number | null
+          id: string | null
+          is_archived: boolean | null
+          name: string | null
+          note: string | null
+          snapshot_balance: number | null
+          snapshot_date: string | null
+          user_id: string | null
+          withdrawn: number | null
+        }
+        Relationships: []
+      }
+      transaction_list: {
+        Row: {
+          amount: number | null
+          balance: number | null
+          category_id: string | null
+          created_at: string | null
+          description: string | null
+          contact_id: string | null
+          contact_name: string | null
+          has_pass_through: boolean | null
+          has_transfer: boolean | null
+          is_fully_reimbursed: boolean | null
+          id: string | null
+          import_id: string | null
+          merchant_id: string | null
+          transaction_date: string | null
+          transaction_time: string | null
+          transaction_type: string | null
+          updated_at: string | null
+          user_id: string | null
+        }
+        Relationships: []
+      }
       merchant_summaries: {
         Row: {
           auto_categorize: boolean | null
           category_id: string | null
+          contact_id: string | null
           created_at: string | null
           id: string | null
+          is_hidden: boolean | null
           last_transaction_date: string | null
           merchant_name: string | null
           normalized_name: string | null
           representative_description: string | null
           transaction_count: number | null
           transaction_type: string | null
+          treatment_id: string | null
           updated_at: string | null
           user_id: string | null
         }
@@ -558,6 +627,7 @@ export type Database = {
           expected_amount: number | null
           held_amount: number | null
           id: string | null
+          is_acknowledged: boolean | null
           is_cancelled: boolean | null
           kind: string | null
           note: string | null
@@ -596,6 +666,18 @@ export type Database = {
         Returns: string
       }
       merchant_key: { Args: { p_description: string }; Returns: string }
+      apply_merchant_treatments: {
+        Args: { p_import_id?: string; p_merchant_id?: string }
+        Returns: number
+      }
+      set_merchant_treatment: {
+        Args: { p_apply_to_existing?: boolean; p_merchant_id: string; p_treatment_id: string }
+        Returns: number
+      }
+      link_contact_account: {
+        Args: { p_contact_id: string; p_description: string; p_type: string }
+        Returns: string
+      }
       refresh_merchants: { Args: { p_import_id?: string }; Returns: number }
       save_shared_expense: {
         Args: {

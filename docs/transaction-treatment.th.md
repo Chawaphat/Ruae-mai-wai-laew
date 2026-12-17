@@ -59,6 +59,26 @@
   (ระบบตรวจที่ฐานข้อมูลทั้งสองทิศทาง)
 - รายการเงินเข้าที่ผูก Treatment แล้ว จะไม่ถูกเสนอให้ผูกเป็นเงินคืนของ Shared Expenses (ป้องกันนับซ้ำ)
 
+## Merchant → Own-account transfer
+- หน้า **Merchants** มีคอลัมน์ *Own-account transfer* เลือก Treatment แบบ TRANSFER ให้ merchant ได้ (หรือสร้างใหม่ได้เลย)
+- เลือกแล้วจะถามว่า **Update Merchant Only** (เฉพาะ import ครั้งถัดไป) หรือ **Update Merchant and All Existing Transactions** (ผูกรายการเก่าที่ยังไม่มี treatment/split ด้วย)
+- Import ครั้งต่อไปจะผูกรายการของ merchant นี้อัตโนมัติ
+- เลือก "Not a transfer" จะหยุดผูกรายการใหม่ แต่ไม่ยกเลิกการผูกที่มีอยู่
+
+## Mark as completed (เฉพาะ Own-account transfer)
+- ใช้เมื่อรับรู้ยอดแล้วแต่ฝั่งปลายทางไม่ได้ import (เช่นบัญชีธนาคารอื่น) กดใน Treatment detail → สถานะเป็น COMPLETED และไม่นับเป็น Unmatched
+- ไม่เปลี่ยนยอดเงิน ยังแสดงใน Cash movement กด **Reopen** เพื่อย้อนกลับได้
+
+## Savings (เงินออม)
+- หน้า **Savings** แสดงบัญชีออมของตัวเอง (สร้างไว้ให้แล้ว: KBank (กสิกร), Kept (กรุงศรี) เพิ่ม/แก้ไข/Archive ได้)
+- วิธีใช้: Merchants → เลือก merchant ที่โอนเข้าบัญชีนั้นเป็น Own-account transfer → ในฟอร์ม transfer เลือก *Savings account*
+- ยอดที่แสดงเป็น **ค่าประมาณ** จากยอดโอนเข้า/ออก (ไม่รวมดอกเบี้ย/ค่าธรรมเนียม) กด **Record balance** เพื่อบันทึกยอดจริง ระบบจะใช้ยอดล่าสุด + รายการโอนหลังวันนั้น
+- Cash flow ไม่เปลี่ยน: ยอดโอนเข้าออมไม่นับเป็นรายจ่าย (เป็น Own-account transfer)
+
+## เปลี่ยนชื่อ Merchant
+- หน้า Merchants กด **Rename** ข้างชื่อ การจับคู่ยังใช้ key เดิม จึงไม่กระทบ category/auto
+- Import ครั้งถัดไป รายการที่ตรงกับ merchant จะแสดง "Merchant: ชื่อที่ตั้ง" ในหน้า review และ auto-categorize ตามเดิมถ้าเปิด Auto ไว้
+
 ## ข้อควรระวัง
 - รายการที่ถูกจัดสรรแล้วจะลบ หรือแก้ยอด/วันที่/ประเภทไม่ได้ ต้อง Unlink ก่อน
 - Treatment ที่มีรายการผูกอยู่ลบไม่ได้ ให้ใช้ **Cancel treatment** แทน

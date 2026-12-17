@@ -8,6 +8,8 @@ export type Category = Omit<Tables<"categories">, "type"> & { type: TransactionT
 
 export type TransactionRow = Omit<Tables<"transactions">, "transaction_type"> & {
   transaction_type: TransactionType;
+  /** Only present on rows read from the transaction_list view. */
+  contact_name?: string | null;
 };
 
 /** A recurring merchant (>= 2 transactions) from the merchant_summaries view. */
@@ -20,6 +22,9 @@ export interface Merchant {
   representative_description: string;
   category_id: string | null;
   auto_categorize: boolean;
+  treatment_id: string | null;
+  is_hidden: boolean;
+  contact_id: string | null;
   transaction_count: number;
   last_transaction_date: string | null;
 }
