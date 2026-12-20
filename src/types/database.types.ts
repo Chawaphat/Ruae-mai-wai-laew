@@ -20,6 +20,7 @@ export type Database = {
           created_at: string
           icon: string | null
           id: string
+          is_monthly: boolean
           name: string
           type: string
           user_id: string
@@ -30,6 +31,7 @@ export type Database = {
           created_at?: string
           icon?: string | null
           id?: string
+          is_monthly?: boolean
           name: string
           type: string
           user_id: string
@@ -39,6 +41,7 @@ export type Database = {
           created_at?: string
           icon?: string | null
           id?: string
+          is_monthly?: boolean
           name?: string
           type?: string
           user_id?: string
@@ -460,6 +463,24 @@ export type Database = {
         }
         Relationships: []
       }
+      recurring_plans: {
+        Row: { category_id: string | null; created_at: string; id: string; is_active: boolean; monthly_amount: number; name: string; note: string | null; start_date: string; total_amount: number | null; total_months: number | null; updated_at: string; user_id: string }
+        Insert: { category_id?: string | null; created_at?: string; id?: string; is_active?: boolean; monthly_amount: number; name: string; note?: string | null; start_date: string; total_amount?: number | null; total_months?: number | null; updated_at?: string; user_id: string }
+        Update: { category_id?: string | null; created_at?: string; id?: string; is_active?: boolean; monthly_amount?: number; name?: string; note?: string | null; start_date?: string; total_amount?: number | null; total_months?: number | null; updated_at?: string; user_id?: string }
+        Relationships: []
+      }
+      recurring_plan_shares: {
+        Row: { contact_id: string; id: string; monthly_share: number; plan_id: string; user_id: string }
+        Insert: { contact_id: string; id?: string; monthly_share: number; plan_id: string; user_id: string }
+        Update: { contact_id?: string; id?: string; monthly_share?: number; plan_id?: string; user_id?: string }
+        Relationships: []
+      }
+      recurring_plan_payments: {
+        Row: { amount: number; created_at: string; id: string; period: string; plan_id: string; transaction_id: string; user_id: string }
+        Insert: { amount: number; created_at?: string; id?: string; period: string; plan_id: string; transaction_id: string; user_id: string }
+        Update: { amount?: number; created_at?: string; id?: string; period?: string; plan_id?: string; transaction_id?: string; user_id?: string }
+        Relationships: []
+      }
       savings_accounts: {
         Row: { created_at: string; id: string; is_archived: boolean; name: string; note: string | null; updated_at: string; user_id: string }
         Insert: { created_at?: string; id?: string; is_archived?: boolean; name: string; note?: string | null; updated_at?: string; user_id: string }
@@ -674,17 +695,41 @@ export type Database = {
         Args: { p_apply_to_existing?: boolean; p_merchant_id: string; p_treatment_id: string }
         Returns: number
       }
+      add_manual_transaction: {
+        Args: { p_amount: number; p_category: string; p_date: string; p_description: string; p_time: string; p_type: string }
+        Returns: string
+      }
       link_contact_account: {
         Args: { p_contact_id: string; p_description: string; p_type: string }
         Returns: string
       }
+      link_plan_payment: {
+        Args: { p_amount: number; p_period: string; p_plan: string; p_transaction: string }
+        Returns: string
+      }
       refresh_merchants: { Args: { p_import_id?: string }; Returns: number }
+      save_recurring_plan: {
+        Args: {
+          p_active: boolean
+          p_category_id: string
+          p_id: string
+          p_months: number
+          p_monthly: number
+          p_name: string
+          p_note: string
+          p_shares: Json
+          p_start: string
+          p_total: number
+        }
+        Returns: string
+      }
       save_shared_expense: {
         Args: {
           p_note: string
           p_participants: Json
           p_split_method: string
           p_title: string
+          p_total?: number
           p_transaction_id: string
         }
         Returns: string

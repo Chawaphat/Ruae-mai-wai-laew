@@ -365,6 +365,23 @@ export async function treatmentTagsFor(supabase: AppSupabaseClient, transactionI
   return out;
 }
 
+export interface CategorySlice {
+  categoryId: string | null;
+  amountSatang: number;
+}
+
+/** Personal slices that carry their own category, per transaction (for the "split by category" chips). */
+export async function categorySlicesFor(supabase: AppSupabaseClient, transactionIds: string[]): Promise<Map<string, CategorySlice[]>> {
+  const out = new Map<string, CategorySlice[]>();
+  for (const s of await listAllocationsForTransactions(supabase, transactionIds)) {
+    if (s.treatment_id) continue;
+    const list = out.get(s.transaction_id) ?? [];
+    list.push({ categoryId: s.category_id, amountSatang: s.amountSatang });
+    out.set(s.transaction_id, list);
+  }
+  return out;
+}
+
 /** Own-account transfers only: accept the transfer as accounted for (COMPLETED), or reopen it. */
 export async function setTreatmentAcknowledged(supabase: AppSupabaseClient, id: string, acknowledged: boolean): Promise<void> {
   const { error } = await supabase.from("treatments").update({ is_acknowledged: acknowledged }).eq("id", id);

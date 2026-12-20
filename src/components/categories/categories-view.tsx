@@ -59,7 +59,10 @@ export function CategoriesView() {
           .map((c) => (
             <li key={c.id} className="flex items-center gap-3 py-2">
               <CategoryIcon name={c.icon} color={c.color} />
-              <span className="min-w-0 flex-1 truncate text-sm">{categoryLabel(c.name)}</span>
+              <span className="min-w-0 flex-1 truncate text-sm">
+                {categoryLabel(c.name)}
+                {c.is_monthly ? <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-medium text-primary">Monthly</span> : null}
+              </span>
               <Button variant="ghost" aria-label={`Edit ${c.name}`} onClick={() => setEditor({ mode: "edit", category: c })}>
                 <Pencil className="size-4" aria-hidden />
               </Button>
@@ -86,6 +89,7 @@ export function CategoriesView() {
       {editor && (editor.mode === "edit" || user) ? (
         <CategoryDialog
           editor={editor}
+          usedColors={categories.filter((c) => c.color && c.id !== (editor.mode === "edit" ? editor.category.id : "")).map((c) => c.color as string)}
           userId={user?.id ?? ""}
           onClose={() => setEditor(null)}
           onSaved={() => {
@@ -120,12 +124,14 @@ export function CategoriesView() {
   );
 }
 
-function CategoryDialog({ editor, userId, onClose, onSaved }: { editor: Editor; userId: string; onClose: () => void; onSaved: () => void }) {
+function CategoryDialog({ editor, usedColors, userId, onClose, onSaved }: { editor: Editor; usedColors: string[]; userId: string; onClose: () => void; onSaved: () => void }) {
   const existing = editor.mode === "edit" ? editor.category : null;
   const type = existing ? existing.type : (editor as { type: TransactionType }).type;
   const [name, setName] = useState(existing?.name ?? "");
   const [icon, setIcon] = useState<string>(existing?.icon ?? "tag");
-  const [color, setColor] = useState<string>(existing?.color ?? CATEGORY_COLORS[0]);
+  const [color, setColor] = useState<string>(existing?.color ?? CATEGORY_COLORS.find((c) => !usedColors.includes(c)) ?? CATEGORY_COLORS[0]);
+  const freeColors = CATEGORY_COLORS.filter((c) => !usedColors.includes(c) || c === color);
+  const [isMonthly, setIsMonthly] = useState(existing?.is_monthly ?? false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -138,8 +144,8 @@ function CategoryDialog({ editor, userId, onClose, onSaved }: { editor: Editor; 
     setSaving(true);
     try {
       const supabase = getSupabaseBrowserClient();
-      if (existing) await updateCategory(supabase, existing.id, parsed.data);
-      else await createCategory(supabase, userId, type, parsed.data);
+      if (existing) await updateCategory(supabase, existing.id, { ...parsed.data, isMonthly: type === "EXPENSE" ? isMonthly : undefined });
+      else await createCategory(supabase, userId, type, { ...parsed.data, isMonthly });
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save the category.");
@@ -167,7 +173,7 @@ function CategoryDialog({ editor, userId, onClose, onSaved }: { editor: Editor; 
         </Field>
         <Field label="Color">
           <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Color">
-            {CATEGORY_COLORS.map((c) => (
+            {freeColors.map((c) => (
               <button
                 key={c}
                 type="button"
@@ -181,6 +187,15 @@ function CategoryDialog({ editor, userId, onClose, onSaved }: { editor: Editor; 
             ))}
           </div>
         </Field>
+        {type === "EXPENSE" ? (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={isMonthly} onChange={(e) => setIsMonthly(e.target.checked)} />
+            <span>
+              Monthly fixed cost
+              <span className="block text-xs text-muted">Spending in this category counts as a monthly commitment on the Dashboard (e.g. bills, instalments).</span>
+            </span>
+          </label>
+        ) : null}
         {error ? <Alert tone="danger">{error}</Alert> : null}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>

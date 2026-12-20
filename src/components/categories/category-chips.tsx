@@ -17,6 +17,7 @@ export function CategoryChips({
   onChange,
   disabled,
   label,
+  splitIds = [],
 }: {
   categories: Category[];
   type: TransactionType;
@@ -24,28 +25,32 @@ export function CategoryChips({
   onChange: (category: Category | null) => void;
   disabled?: boolean;
   label: string;
+  /** Categories holding a split part of this transaction: shown ticked, edited via Split by category. */
+  splitIds?: string[];
 }) {
   return (
     <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
       {categoriesForType(categories, type).map((c) => {
         const active = c.id === value;
+        const inSplit = !active && splitIds.includes(c.id);
         return (
           <button
             key={c.id}
             type="button"
             disabled={disabled}
-            aria-pressed={active}
-            title={categoryLabel(c.name)}
-            onClick={() => onChange(active ? null : c)}
+            aria-pressed={active || inSplit}
+            title={inSplit ? `${categoryLabel(c.name)} (part of a split)` : categoryLabel(c.name)}
+            onClick={() => (inSplit ? undefined : onChange(active ? null : c))}
             className={cn(
               "inline-flex items-center gap-1 rounded-full border py-0.5 pl-0.5 pr-2 text-xs transition-colors disabled:opacity-50",
-              active ? "border-primary bg-primary-soft font-medium text-primary" : "border-border bg-surface text-muted hover:border-primary hover:text-foreground",
+              active || inSplit ? "border-primary bg-primary-soft font-medium text-primary" : "border-border bg-surface text-muted hover:border-primary hover:text-foreground",
             )}
           >
             <span className="scale-75">
               <CategoryIcon name={c.icon} color={c.color} />
             </span>
             {c.name}
+            {inSplit ? <span aria-hidden>✓</span> : null}
           </button>
         );
       })}

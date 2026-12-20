@@ -4,12 +4,15 @@ import { useCallback, useEffect, useState } from "react";
 import { Alert, Button, Field, Input, Select, Spinner } from "@/components/ui";
 import { Dialog } from "@/components/ui/dialog";
 import { StatusBadge } from "./status-badge";
+import { RemainderDialog } from "./remainder-dialog";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   addSettlement,
+  contactMerchantIds,
   deleteSettlement,
   getSharedExpense,
   linkSettlement,
+  unallocatedIncome,
   listLinkableIncome,
   type LinkableIncome,
   type Settlement,
@@ -33,6 +36,7 @@ export function SettlementsDialog({ expenseId, onClose, onChanged }: { expenseId
   const [data, setData] = useState<{ summary: SharedExpenseSummary; splits: SplitBalance[]; settlements: Settlement[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<Form | null>(null);
+  const [remainder, setRemainder] = useState<{ transactionId: string; satang: number } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -64,6 +68,11 @@ export function SettlementsDialog({ expenseId, onClose, onChanged }: { expenseId
   }
 
   const supabase = getSupabaseBrowserClient();
+  async function linkAndCheck(transactionId: string, fn: () => Promise<void>) {
+    await fn();
+    const left = await unallocatedIncome(supabase, transactionId);
+    if (left > 0) setRemainder({ transactionId, satang: left });
+  }
   const splitName = (id: string) => data?.splits.find((s) => s.split_id === id)?.participant_name_snapshot ?? "";
 
   return (
@@ -120,6 +129,7 @@ export function SettlementsDialog({ expenseId, onClose, onChanged }: { expenseId
             </table>
           </div>
 
+          {remainder ? <RemainderDialog transactionId={remainder.transactionId} remainingSatang={remainder.satang} onDone={() => setRemainder(null)} /> : null}
           {form?.kind === "manual" ? (
             <ManualForm split={form.split} onCancel={() => setForm(null)} onSubmit={(v) => run(() => addSettlement(supabase, { splitId: form.split.split_id, ...v }))} />
           ) : null}
@@ -128,7 +138,7 @@ export function SettlementsDialog({ expenseId, onClose, onChanged }: { expenseId
               split={form.split}
               onCancel={() => setForm(null)}
               onSubmit={(income, amountSatang, note) =>
-                run(() => addSettlement(supabase, { splitId: form.split.split_id, amountSatang, settledOn: income.transaction_date, note, transactionId: income.id }))
+                run(() => linkAndCheck(income.id, () => addSettlement(supabase, { splitId: form.split.split_id, amountSatang, settledOn: income.transaction_date, note, transactionId: income.id })))
               }
             />
           ) : null}
@@ -137,7 +147,7 @@ export function SettlementsDialog({ expenseId, onClose, onChanged }: { expenseId
               split={form.split}
               fixedAmountSatang={numericToSatang(form.settlement.amount)}
               onCancel={() => setForm(null)}
-              onSubmit={(income) => run(() => linkSettlement(supabase, form.settlement.id, income.id))}
+              onSubmit={(income) => run(() => linkAndCheck(income.id, () => linkSettlement(supabase, form.settlement.id, income.id)))}
             />
           ) : null}
 
@@ -241,15 +251,33 @@ function BankForm({
 }) {
   const [options, setOptions] = useState<LinkableIncome[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Accounts linked to this participant's contact; when present, only their transfers are listed at first.
+  const [accountIds, setAccountIds] = useState<string[] | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const [txId, setTxId] = useState("");
   const [amount, setAmount] = useState("");
   const remaining = numericToSatang(split.remaining_amount);
 
   useEffect(() => {
-    listLinkableIncome(getSupabaseBrowserClient())
-      .then(setOptions)
-      .catch((e) => setError(e instanceof Error ? e.message : "Could not load incoming transactions."));
-  }, []);
+    let active = true;
+    const supabase = getSupabaseBrowserClient();
+    (split.contact_id ? contactMerchantIds(supabase, split.contact_id) : Promise.resolve([] as string[]))
+      .then((ids) => {
+        if (!active) return null;
+        setAccountIds(ids);
+        return listLinkableIncome(supabase, ids.length > 0 && !showAll ? ids : undefined);
+      })
+      .then((rows) => {
+        if (active && rows) {
+          setOptions(rows);
+          setTxId("");
+        }
+      })
+      .catch((e) => active && setError(e instanceof Error ? e.message : "Could not load incoming transactions."));
+    return () => {
+      active = false;
+    };
+  }, [split.contact_id, showAll]);
 
   const chosen = options?.find((o) => o.id === txId);
   const limit = chosen ? Math.min(chosen.availableSatang, fixedAmountSatang ?? remaining) : 0;
@@ -262,7 +290,13 @@ function BankForm({
       <h4 className="font-medium">Link an incoming transaction for {split.participant_name_snapshot}</h4>
       {error ? <Alert tone="danger">{error}</Alert> : null}
       {!options && !error ? <Spinner /> : null}
-      {options && options.length === 0 ? <p className="text-muted">No incoming transactions with unallocated money.</p> : null}
+      {accountIds && accountIds.length > 0 ? (
+        <label className="flex items-center gap-2 text-xs text-muted">
+          <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
+          Show all incoming transactions (currently only {split.participant_name_snapshot}&apos;s linked accounts)
+        </label>
+      ) : null}
+      {options && options.length === 0 ? <p className="text-muted">No incoming transactions with unallocated money{accountIds && accountIds.length > 0 && !showAll ? " from this contact's accounts" : ""}.</p> : null}
       {options && options.length > 0 ? (
         <>
           <Field label="Incoming transaction" htmlFor="bk-tx">

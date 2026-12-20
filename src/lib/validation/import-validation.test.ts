@@ -3,7 +3,7 @@ import { validateReviewRows } from "./import-validation";
 import type { Category, ReviewTransaction } from "@/types";
 
 const catId = "11111111-1111-4111-8111-111111111111";
-const categories: Category[] = [{ id: catId, user_id: "u", name: "Food", type: "EXPENSE", icon: null, color: null, created_at: "" }];
+const categories: Category[] = [{ id: catId, user_id: "u", name: "Food", type: "EXPENSE", icon: null, color: null, is_monthly: false, created_at: "" }];
 const base: ReviewTransaction = {
   id: "r1",
   date: "2026-11-05",

@@ -5,10 +5,11 @@ import Link from "next/link";
 import { Alert, Button, Card, EmptyState, Spinner } from "@/components/ui";
 import { PeriodSelector } from "@/components/ui/period-selector";
 import { EChart } from "./echart";
+import { MonthlyCommitmentsCard } from "@/components/recurring/monthly-commitments-card";
 import { useCategories } from "@/hooks/use-categories";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { recentTransactions } from "@/lib/db/transactions";
-import { fetchOutstandingSatang, fetchReportRows, fetchSettlements } from "@/lib/db/shared";
+import { fetchOutstandingSatang, fetchReportRows, fetchReportRowsByPlanMonth, fetchSettlements } from "@/lib/db/shared";
 import { fetchAllocationReport, fetchUnmatchedSatang } from "@/lib/db/treatments";
 import { buildCashMovement, type AllocationReportRow } from "@/lib/treatment/cash-movement";
 import { buildReport, reimbursementsByMonth, toChartRows, type ReportRow, type ReportView } from "@/lib/shared/report";
@@ -71,7 +72,8 @@ export function DashboardView() {
   const [month, setMonth] = useState<number | null>(now.getMonth() + 1);
   const { categories } = useCategories();
   const [rows, setRows] = useState<ReportRow[] | null>(null);
-  const [yearRows, setYearRows] = useState<ReportRow[] | null>(null);
+  const [planRows, setPlanRows] = useState<ReportRow[] | null>(null);
+  const [planYearRows, setPlanYearRows] = useState<ReportRow[] | null>(null);
   const [repayments, setRepayments] = useState<Array<{ amount: number; settled_on: string }>>([]);
   const [yearRepayments, setYearRepayments] = useState<Array<{ amount: number; settled_on: string }>>([]);
   const [outstanding, setOutstanding] = useState(0);
@@ -89,7 +91,8 @@ export function DashboardView() {
     setError(null);
     Promise.all([
       fetchReportRows(supabase, year, month),
-      fetchReportRows(supabase, year, null),
+      fetchReportRowsByPlanMonth(supabase, year, month),
+      fetchReportRowsByPlanMonth(supabase, year, null),
       fetchSettlements(supabase, year, month),
       fetchSettlements(supabase, year, null),
       fetchOutstandingSatang(supabase),
@@ -97,10 +100,11 @@ export function DashboardView() {
       fetchAllocationReport(supabase, year, month),
       fetchUnmatchedSatang(supabase),
     ])
-      .then(([period, whole, periodRepaid, yearRepaid, owed, latest, allocs, open]) => {
+      .then(([period, planPeriod, planWhole, periodRepaid, yearRepaid, owed, latest, allocs, open]) => {
         if (!active) return;
         setRows(period);
-        setYearRows(whole);
+        setPlanRows(planPeriod);
+        setPlanYearRows(planWhole);
         setRepayments(periodRepaid);
         setYearRepayments(yearRepaid);
         setOutstanding(owed);
@@ -120,10 +124,10 @@ export function DashboardView() {
   );
   const cash = useMemo(() => (rows ? buildCashMovement(rows, allocRows) : null), [rows, allocRows]);
   const txCount = useMemo(() => (rows ? rows.filter((r) => !r.is_allocation).length : 0), [rows]);
-  const chartRows = useMemo(() => (rows ? toChartRows(rows, view) : []), [rows, view]);
+  const chartRows = useMemo(() => (planRows ? toChartRows(planRows, view) : []), [planRows, view]);
   const expenses = useMemo(() => breakdownByCategory(chartRows, "EXPENSE", categories), [chartRows, categories]);
   const incomes = useMemo(() => breakdownByCategory(chartRows, "INCOME", categories), [chartRows, categories]);
-  const trend = useMemo(() => (yearRows ? monthlyTrend(toChartRows(yearRows, view), year) : []), [yearRows, year, view]);
+  const trend = useMemo(() => (planYearRows ? monthlyTrend(toChartRows(planYearRows, view), year) : []), [planYearRows, year, view]);
   const repaidByMonth = useMemo(() => reimbursementsByMonth(yearRepayments, year), [yearRepayments, year]);
 
   const trendOption = useMemo(
@@ -209,6 +213,8 @@ export function DashboardView() {
               </p>
             </Card>
           ) : null}
+
+          {month ? <MonthlyCommitmentsCard year={year} month={month} /> : null}
 
           {rows.length === 0 ? (
             <EmptyState title="No transactions in this period" description="Import a statement or pick another month." />

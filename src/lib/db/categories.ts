@@ -21,6 +21,8 @@ export interface CategoryInput {
   name: string;
   icon: string | null;
   color: string | null;
+  /** Expense categories only: counted as a fixed monthly cost. */
+  isMonthly?: boolean;
 }
 
 function mapWriteError(error: { code?: string; message: string }): DbError {
@@ -37,7 +39,7 @@ export async function createCategory(
 ): Promise<Category> {
   const { data, error } = await supabase
     .from("categories")
-    .insert({ user_id: userId, type, name: input.name.trim(), icon: input.icon, color: input.color })
+    .insert({ user_id: userId, type, name: input.name.trim(), icon: input.icon, color: input.color, is_monthly: type === "EXPENSE" && Boolean(input.isMonthly) })
     .select("*")
     .single();
   if (error) throw mapWriteError(error);
@@ -48,7 +50,7 @@ export async function createCategory(
 export async function updateCategory(supabase: AppSupabaseClient, id: string, input: CategoryInput): Promise<void> {
   const { error } = await supabase
     .from("categories")
-    .update({ name: input.name.trim(), icon: input.icon, color: input.color })
+    .update({ name: input.name.trim(), icon: input.icon, color: input.color, ...(input.isMonthly === undefined ? {} : { is_monthly: input.isMonthly }) })
     .eq("id", id);
   if (error) throw mapWriteError(error);
 }

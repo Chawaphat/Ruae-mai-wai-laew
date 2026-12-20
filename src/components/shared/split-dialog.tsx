@@ -23,14 +23,20 @@ export function SplitDialog({
   sharedExpenseId,
   onClose,
   onSaved,
+  presets,
 }: {
   transaction: TransactionRow;
   /** Set when the transaction is already split: the dialog then edits that split. */
   sharedExpenseId: string | null;
   onClose: () => void;
   onSaved: () => void;
+  /** Friends and amounts to start a new split with (e.g. from a monthly plan). */
+  presets?: { contactId: string; shareSatang: number }[];
 }) {
-  const total = numericToSatang(transaction.amount);
+  const paid = numericToSatang(transaction.amount);
+  const [totalText, setTotalText] = useState(satangToDecimalString(paid));
+  const parsedTotal = parseUserAmountToSatang(totalText);
+  const total = parsedTotal ?? paid;
   const [loading, setLoading] = useState(true);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [title, setTitle] = useState(transaction.description);
@@ -52,6 +58,7 @@ export function SplitDialog({
         if (!active) return;
         if (existing) {
           setTitle(existing.summary.title);
+          setTotalText(satangToDecimalString(numericToSatang(existing.summary.total_amount)));
           setNote(existing.summary.note ?? "");
           setMethod(existing.summary.split_method);
           const others = existing.splits.filter((s) => !s.is_owner && s.contact_id);
@@ -61,6 +68,15 @@ export function SplitDialog({
           setCustom(values);
           const inSplit = new Set(others.map((s) => s.contact_id));
           setContacts(all.filter((c) => !c.is_archived || inSplit.has(c.id)));
+        } else if (presets && presets.length > 0) {
+          const ids = presets.map((x) => x.contactId);
+          setSelected(ids);
+          setMethod("CUSTOM");
+          const values: Record<string, string> = {};
+          for (const x of presets) values[x.contactId] = satangToDecimalString(x.shareSatang);
+          values[OWNER] = satangToDecimalString(Math.max(0, paid - presets.reduce((a, x) => a + x.shareSatang, 0)));
+          setCustom(values);
+          setContacts(all.filter((c) => !c.is_archived || ids.includes(c.id)));
         } else {
           setContacts(all.filter((c) => !c.is_archived));
         }
@@ -73,6 +89,7 @@ export function SplitDialog({
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- presets only seed a new split once
   }, [sharedExpenseId]);
 
   const keys = useMemo(() => [OWNER, ...selected], [selected]);
@@ -110,7 +127,7 @@ export function SplitDialog({
   }
 
   async function save() {
-    if (validation || !title.trim()) return;
+    if (validation || totalError || !title.trim()) return;
     setBusy(true);
     setError(null);
     try {
@@ -119,6 +136,7 @@ export function SplitDialog({
         title,
         note,
         method,
+        totalSatang: total,
         participants: keys.map((k, i) => ({ contactId: k === OWNER ? null : k, isOwner: k === OWNER, shareSatang: shares[i] as number })),
       });
       onSaved();
@@ -141,6 +159,7 @@ export function SplitDialog({
     }
   }
 
+  const totalError = parsedTotal === null || parsedTotal <= 0 ? "Enter the actual total." : parsedTotal < paid ? `The total cannot be less than the ${formatSatang(paid)} you paid.` : null;
   const sumError =
     validation === "SUM_MISMATCH" ? `Shares add up to ${formatSatang(sum)}, but the total is ${formatSatang(total)} (${formatSatang(total - sum)} left).` : validation;
 
@@ -152,8 +171,27 @@ export function SplitDialog({
         <div className="space-y-4">
           {error ? <Alert tone="danger">{error}</Alert> : null}
           <p className="text-sm text-muted">
-            Original transaction: {transaction.description} · <strong>{formatSatang(total)}</strong> (you paid)
+            Original transaction: {transaction.description} · <strong>{formatSatang(paid)}</strong> (you paid)
           </p>
+          {presets && presets.length > 0 ? (
+            <p className="text-xs text-muted">
+              A shared expense always covers the whole {formatSatang(paid)} bill. Your share is whatever is left after your friends&apos; shares, so it also includes your other parts (e.g. Shopping). Only the friends&apos; shares are owed to you; your personal category split is unchanged.
+            </p>
+          ) : null}
+          <Field label="Actual total to split" htmlFor="split-total">
+            <Input id="split-total" inputMode="decimal" className="w-40" value={totalText} onChange={(e) => setTotalText(e.target.value)} />
+          </Field>
+          {totalError ? (
+            <p role="alert" className="-mt-2 text-sm text-danger">
+              {totalError}
+            </p>
+          ) : parsedTotal !== null && parsedTotal > paid ? (
+            <p className="-mt-2 text-xs text-muted">
+              The total is {formatSatang(parsedTotal - paid)} more than this transaction (e.g. an extra cost paid separately). Shares are calculated on {formatSatang(parsedTotal)}, so friends&apos; repayments will match.
+            </p>
+          ) : (
+            <p className="-mt-2 text-xs text-muted">Raise this if the real cost is higher than what this transaction paid.</p>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Title" htmlFor="split-title">
               <Input id="split-title" value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -237,7 +275,7 @@ export function SplitDialog({
               <Button variant="secondary" onClick={onClose}>
                 Cancel
               </Button>
-              <Button disabled={busy || selected.length === 0 || validation !== null || !title.trim()} onClick={() => void save()}>
+              <Button disabled={busy || selected.length === 0 || validation !== null || totalError !== null || !title.trim()} onClick={() => void save()}>
                 {busy ? "Saving…" : "Save split"}
               </Button>
             </div>

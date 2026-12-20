@@ -5,6 +5,7 @@ import { numericToSatang, satangToDecimalString } from "@/lib/utils/money";
 import { monthRange, yearRange } from "@/lib/utils/date";
 import type { ReportRow } from "@/lib/shared/report";
 import { DbError } from "./categories";
+import { listPlanPayments, listRecurringPlans } from "./recurring";
 
 const PAGE = 1000;
 
@@ -137,7 +138,7 @@ async function currentUserId(supabase: AppSupabaseClient): Promise<string> {
 // ----------------------------------------------------------- shared expenses
 export async function saveSharedExpense(
   supabase: AppSupabaseClient,
-  input: { transactionId: string; title: string; note: string; method: "EQUAL" | "CUSTOM"; participants: SplitParticipantInput[] },
+  input: { transactionId: string; title: string; note: string; method: "EQUAL" | "CUSTOM"; participants: SplitParticipantInput[]; totalSatang: number },
 ): Promise<string> {
   const participants: Json = input.participants.map((p) =>
     p.isOwner
@@ -150,6 +151,7 @@ export async function saveSharedExpense(
     p_note: input.note,
     p_split_method: input.method,
     p_participants: participants,
+    p_total: Number(satangToDecimalString(input.totalSatang)),
   });
   if (error) throw friendly(error, "Could not save the split.");
   return data;
@@ -184,6 +186,14 @@ export async function sharedExpenseIdsFor(supabase: AppSupabaseClient, transacti
   return new Map(data.map((r) => [r.transaction_id, r.id]));
 }
 
+/** Maps transaction id -> status of its shared expense (settled = every participant has repaid in full). */
+export async function sharedStatusesFor(supabase: AppSupabaseClient, transactionIds: string[]): Promise<Map<string, SharedStatus>> {
+  if (transactionIds.length === 0) return new Map();
+  const { data, error } = await supabase.from("shared_expense_summaries").select("transaction_id, status").in("transaction_id", transactionIds);
+  if (error) throw new DbError("Could not load shared expense status.", error.code);
+  return new Map((data as Array<{ transaction_id: string; status: SharedStatus }>).map((r) => [r.transaction_id, r.status]));
+}
+
 /** Income transaction ids that are (partly) used as repayments. */
 export async function linkedIncomeAmounts(supabase: AppSupabaseClient, transactionIds: string[]): Promise<Map<string, number>> {
   if (transactionIds.length === 0) return new Map();
@@ -207,6 +217,33 @@ async function usedIncomeAmounts(supabase: AppSupabaseClient, transactionIds: st
       numericToSatang(r.amount) - numericToSatang(r.gross_amount) + numericToSatang(r.reimbursed_amount),
     ]),
   );
+}
+
+/** Money of an incoming transaction not yet used by repayments or treatments. */
+export async function unallocatedIncome(supabase: AppSupabaseClient, transactionId: string): Promise<number> {
+  const { data, error } = await supabase.from("transactions").select("amount").eq("id", transactionId).single();
+  if (error) throw new DbError("Could not load the transaction.", error.code);
+  const used = await usedIncomeAmounts(supabase, [transactionId]);
+  return Math.max(0, numericToSatang(data.amount) - (used.get(transactionId) ?? 0));
+}
+
+/** Books the unallocated rest of an incoming transaction as personal "Other Income" so nothing stays available. */
+export async function countRemainderAsOtherIncome(supabase: AppSupabaseClient, transactionId: string): Promise<void> {
+  const remaining = await unallocatedIncome(supabase, transactionId);
+  if (remaining <= 0) return;
+  const userId = await currentUserId(supabase);
+  const cat = await supabase.from("categories").select("id").eq("type", "INCOME").eq("name", "Other Income").maybeSingle();
+  if (cat.error) throw new DbError("Could not load categories.", cat.error.code);
+  const categoryId = cat.data?.id ?? null;
+  let q = supabase.from("transaction_allocations").select("id, amount").eq("transaction_id", transactionId).is("treatment_id", null);
+  q = categoryId ? q.eq("category_id", categoryId) : q.is("category_id", null);
+  const existing = await q.maybeSingle();
+  if (existing.error) throw new DbError("Could not load allocations.", existing.error.code);
+  const amount = Number(satangToDecimalString(remaining + (existing.data ? numericToSatang(existing.data.amount) : 0)));
+  const res = existing.data
+    ? await supabase.from("transaction_allocations").update({ amount }).eq("id", existing.data.id)
+    : await supabase.from("transaction_allocations").insert({ user_id: userId, transaction_id: transactionId, treatment_id: null, category_id: categoryId, amount });
+  if (res.error) throw friendly(res.error, "Could not count the remainder as income.");
 }
 
 export async function getSharedExpense(
@@ -263,11 +300,10 @@ export interface LinkableIncome extends TransactionRow {
 }
 
 /** Recent incoming transactions that still have unallocated money. */
-export async function listLinkableIncome(supabase: AppSupabaseClient): Promise<LinkableIncome[]> {
-  const { data, error } = await supabase
-    .from("transactions")
-    .select("*")
-    .eq("transaction_type", "INCOME")
+export async function listLinkableIncome(supabase: AppSupabaseClient, merchantIds?: string[]): Promise<LinkableIncome[]> {
+  let query = supabase.from("transactions").select("*").eq("transaction_type", "INCOME");
+  if (merchantIds) query = query.in("merchant_id", merchantIds);
+  const { data, error } = await query
     .order("transaction_date", { ascending: false })
     .order("id")
     .limit(300);
@@ -277,6 +313,13 @@ export async function listLinkableIncome(supabase: AppSupabaseClient): Promise<L
   return rows
     .map((r) => ({ ...r, availableSatang: numericToSatang(r.amount) - (used.get(r.id) ?? 0) }))
     .filter((r) => r.availableSatang > 0);
+}
+
+/** Ids of the statement accounts (merchants) linked to a contact. */
+export async function contactMerchantIds(supabase: AppSupabaseClient, contactId: string): Promise<string[]> {
+  const { data, error } = await supabase.from("merchants").select("id").eq("contact_id", contactId).eq("transaction_type", "INCOME");
+  if (error) throw new DbError("Could not load the contact's accounts.", error.code);
+  return data.map((m) => m.id);
 }
 
 export interface OpenSplit extends SplitBalance {
@@ -313,7 +356,7 @@ export async function fetchReportRows(supabase: AppSupabaseClient, year: number,
   for (let offset = 0; ; offset += PAGE) {
     const { data, error } = await supabase
       .from("transaction_report")
-      .select("transaction_date, transaction_type, amount, category_id, personal_amount, reimbursed_amount, gross_amount, is_allocation")
+      .select("id, transaction_date, transaction_type, amount, category_id, personal_amount, reimbursed_amount, gross_amount, is_allocation")
       .gte("transaction_date", from)
       .lt("transaction_date", to)
       .order("transaction_date")
@@ -326,6 +369,44 @@ export async function fetchReportRows(supabase: AppSupabaseClient, year: number,
     if (data.length < PAGE) break;
   }
   return all;
+}
+
+/**
+ * Like fetchReportRows, but a transaction linked to a monthly plan counts in the plan's month
+ * (not the day it was paid), e.g. a bill paid on 30 Dec for January. Only the parts in the plan's
+ * category move; the other category slices stay on the payment date. If one transaction is linked to several months, it keeps its payment date.
+ */
+export async function fetchReportRowsByPlanMonth(supabase: AppSupabaseClient, year: number, month: number | null): Promise<ReportRow[]> {
+  const { from, to } = dateRange(year, month);
+  const [payments, plans] = await Promise.all([listPlanPayments(supabase), listRecurringPlans(supabase)]);
+  const planCategory = new Map(plans.map((p) => [p.id, p.categoryId]));
+  const txCategories = new Map<string, Set<string | null>>();
+  for (const p of payments) txCategories.set(p.transactionId, (txCategories.get(p.transactionId) ?? new Set()).add(planCategory.get(p.planId) ?? null));
+  const periods = new Map<string, Set<string>>();
+  for (const p of payments) periods.set(p.transactionId, (periods.get(p.transactionId) ?? new Set()).add(p.period));
+  const shifted = new Map<string, string>();
+  for (const [id, set] of periods) if (set.size === 1) shifted.set(id, [...set][0]);
+
+  const rows = await fetchReportRows(supabase, year, month);
+  const movedIn = [...shifted].filter(([, period]) => period >= from && period < to).map(([id]) => id);
+  for (let i = 0; i < movedIn.length; i += 100) {
+    const { data, error } = await supabase
+      .from("transaction_report")
+      .select("id, transaction_date, transaction_type, amount, category_id, personal_amount, reimbursed_amount, gross_amount, is_allocation")
+      .in("id", movedIn.slice(i, i + 100));
+    if (error) throw new DbError("Could not load the report.", error.code);
+    for (const r of data as unknown as ReportRow[]) if (r.transaction_date < from || r.transaction_date >= to) rows.push(r);
+  }
+  // Only the parts in the plan's category move; if none match, the base row moves.
+  const matches = new Set<string>();
+  for (const r of rows) if (r.id && shifted.has(r.id) && txCategories.get(r.id)?.has(r.category_id)) matches.add(r.id);
+  const moves = (r: ReportRow) => {
+    if (!r.id || !shifted.has(r.id)) return false;
+    return matches.has(r.id) ? txCategories.get(r.id)?.has(r.category_id) === true : !r.is_allocation;
+  };
+  return rows
+    .map((r) => (moves(r) ? { ...r, transaction_date: shifted.get(r.id as string) as string } : r))
+    .filter((r) => r.transaction_date >= from && r.transaction_date < to);
 }
 
 export async function fetchSettlements(
@@ -367,4 +448,33 @@ export async function fetchOutstandingSatang(supabase: AppSupabaseClient): Promi
     if (data.length < PAGE) break;
   }
   return total;
+}
+
+export interface FriendSplit {
+  transactionId: string;
+  contactId: string;
+  owedSatang: number;
+  paidSatang: number;
+}
+
+/** Friends' shares (and what they have repaid) of the shared expenses attached to the given transactions. */
+export async function friendSplitsFor(supabase: AppSupabaseClient, transactionIds: string[]): Promise<FriendSplit[]> {
+  if (transactionIds.length === 0) return [];
+  const expenses = await supabase.from("shared_expenses").select("id, transaction_id").in("transaction_id", transactionIds);
+  if (expenses.error) throw new DbError("Could not load shared expenses.", expenses.error.code);
+  if (expenses.data.length === 0) return [];
+  const txOf = new Map(expenses.data.map((e) => [e.id, e.transaction_id]));
+  const splits = await supabase
+    .from("expense_split_balances")
+    .select("shared_expense_id, contact_id, share_amount, paid_amount, is_owner")
+    .in("shared_expense_id", [...txOf.keys()]);
+  if (splits.error) throw new DbError("Could not load participants.", splits.error.code);
+  return (splits.data as unknown as Array<{ shared_expense_id: string; contact_id: string | null; share_amount: number; paid_amount: number; is_owner: boolean }>)
+    .filter((s) => !s.is_owner && s.contact_id)
+    .map((s) => ({
+      transactionId: txOf.get(s.shared_expense_id) as string,
+      contactId: s.contact_id as string,
+      owedSatang: numericToSatang(s.share_amount),
+      paidSatang: numericToSatang(s.paid_amount),
+    }));
 }

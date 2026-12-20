@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Alert, Button, Field, Input, Select, Spinner } from "@/components/ui";
 import { Dialog } from "@/components/ui/dialog";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { RemainderDialog } from "./remainder-dialog";
 import { addSettlement, listOpenSplits, type OpenSplit } from "@/lib/db/shared";
 import { formatDate } from "@/lib/utils/date";
 import { formatSatang, numericToSatang, parseUserAmountToSatang, satangToDecimalString } from "@/lib/utils/money";
@@ -26,6 +27,7 @@ export function LinkIncomeDialog({
   const [amount, setAmount] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [leftSatang, setLeftSatang] = useState(0);
 
   useEffect(() => {
     listOpenSplits(getSupabaseBrowserClient())
@@ -57,7 +59,12 @@ export function LinkIncomeDialog({
         note: "",
         transactionId: transaction.id,
       });
-      onSaved();
+      if (availableSatang - parsed > 0) {
+        setLeftSatang(availableSatang - parsed);
+        setBusy(false);
+      } else {
+        onSaved();
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not link the transaction.");
       setBusy(false);
@@ -65,7 +72,8 @@ export function LinkIncomeDialog({
   }
 
   return (
-    <Dialog title="Link as repayment" onClose={onClose}>
+    <Dialog title="Link as repayment" onClose={leftSatang > 0 ? onSaved : onClose}>
+      {leftSatang > 0 ? <RemainderDialog transactionId={transaction.id} remainingSatang={leftSatang} onDone={onSaved} /> : null}
       <div className="space-y-3 text-sm">
         <p>
           {transaction.description} · {formatDate(transaction.transaction_date)} · <strong>{formatSatang(availableSatang)}</strong> unallocated

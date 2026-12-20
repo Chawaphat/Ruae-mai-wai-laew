@@ -30,10 +30,13 @@ export function SetTreatmentDialog({
   transaction,
   onClose,
   onSaved,
+  mode = "treatment",
 }: {
   transaction: TransactionRow;
   onClose: () => void;
   onSaved: () => void;
+  /** "split" frames the dialog around splitting the amount between categories. */
+  mode?: "treatment" | "split";
 }) {
   const { categories } = useCategories();
   const total = numericToSatang(transaction.amount);
@@ -107,11 +110,22 @@ export function SetTreatmentDialog({
   }
 
   return (
-    <Dialog title="Set treatment" onClose={onClose} wide>
+    <Dialog title={mode === "split" ? "Split by category" : "Set treatment"} onClose={onClose} wide>
       <div className="space-y-3 text-sm">
         <p>
           {transaction.description} · {formatDate(transaction.transaction_date)} · <strong>{formatSatang(total)}</strong>
         </p>
+        {mode === "split" ? (
+          <p className="text-muted">
+            Divide this {transaction.transaction_type === "INCOME" ? "income" : "payment"} between categories, e.g. 1,000 into Food 400 and Shopping 600. Add a category part for each
+            slice; anything left over stays in the transaction&apos;s own category. For {transaction.transaction_type === "INCOME" ? "a lump-sum transfer from a friend, link it to several shared expenses instead" : "money that is not really yours, use a treatment"}.
+          </p>
+        ) : null}
+        {mode === "split" && left <= 0 && drafts.some((d) => d.categoryId) ? (
+          <Alert tone="warning">
+            The parts use up the whole amount, so the transaction&apos;s own category is left with nothing. Remove the largest part and set that category on the transaction instead; otherwise a Shared expense cannot be saved.
+          </Alert>
+        ) : null}
         <p className="text-muted">
           Split this transaction between treatments (money that is not really yours, or moves between your accounts) and your own
           spending. Anything left unallocated stays normal personal {transaction.transaction_type === "INCOME" ? "income" : "spending"}.
@@ -162,7 +176,7 @@ export function SetTreatmentDialog({
                 </Button>
               ) : null}
               <Button variant="secondary" onClick={() => addRow("")}>
-                <Plus className="size-4" aria-hidden /> Personal part
+                <Plus className="size-4" aria-hidden /> Category part
               </Button>
             </div>
             <p className={left < 0 ? "text-danger" : "text-muted"}>
@@ -170,7 +184,7 @@ export function SetTreatmentDialog({
             </p>
             {problem ? <Alert tone="danger">{PROBLEM_MESSAGES[problem]}</Alert> : null}
             <p className="text-muted">
-              Received too much? Keep it outstanding on the treatment, add a Personal part with a category, move it to another
+              Received too much? Keep it outstanding on the treatment, add a Category part, move it to another
               treatment, or link a later outgoing transaction to return it.
             </p>
           </>

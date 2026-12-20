@@ -53,7 +53,17 @@ export async function queryTransactions(
     .lt("transaction_date", to);
   if (q.type) query = query.eq("transaction_type", q.type);
   if (q.categoryId === "none") query = query.is("category_id", null);
-  else if (q.categoryId) query = query.eq("category_id", q.categoryId);
+  else if (q.categoryId) {
+    // Also match transactions that hold a split part in this category.
+    const { data: parts, error: partsError } = await supabase
+      .from("transaction_allocations")
+      .select("transaction_id")
+      .eq("category_id", q.categoryId)
+      .is("treatment_id", null);
+    if (partsError) throw new DbError("Could not load transactions.", partsError.code);
+    const ids = [...new Set(parts.map((x) => x.transaction_id))];
+    query = ids.length > 0 ? query.or(`category_id.eq.${q.categoryId},id.in.(${ids.join(",")})`) : query.eq("category_id", q.categoryId);
+  }
   if (q.hideTreatment === "PASS_THROUGH" || q.hideTreatment === "ALL") query = query.eq("has_pass_through", false);
   if (q.hideTreatment === "TRANSFER" || q.hideTreatment === "ALL") query = query.eq("has_transfer", false);
   if (q.hideTreatment === "REIMBURSEMENT" || q.hideTreatment === "ALL") query = query.eq("is_fully_reimbursed", false);
@@ -113,6 +123,33 @@ export async function recentTransactions(supabase: AppSupabaseClient, limit = 8)
     .limit(limit);
   if (error) throw new DbError("Could not load recent transactions.", error.code);
   return data as TransactionRow[];
+}
+
+export interface ManualTransactionInput {
+  date: string;
+  /** HH:MM or empty */
+  time: string;
+  description: string;
+  type: TransactionType;
+  amountNumber: number;
+  categoryId: string | null;
+}
+
+export async function addManualTransaction(supabase: AppSupabaseClient, input: ManualTransactionInput): Promise<string> {
+  const { data, error } = await supabase.rpc("add_manual_transaction", {
+    p_date: input.date,
+    p_time: (input.time || null) as string,
+    p_description: input.description,
+    p_type: input.type,
+    p_amount: input.amountNumber,
+    p_category: input.categoryId as string,
+  });
+  if (error) {
+    if (error.code === "23503") throw new DbError("The category does not match the transaction type.", error.code);
+    if (error.code === "22023") throw new DbError("Enter a description, a date and an amount above zero.", error.code);
+    throw new DbError("Could not add the transaction.", error.code);
+  }
+  return data;
 }
 
 export interface TransactionEdit {

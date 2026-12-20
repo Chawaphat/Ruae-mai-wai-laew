@@ -38,6 +38,7 @@ export function SharedExpensesView() {
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<SharedStatus | "">("");
+  const [hideSettled, setHideSettled] = useState(false);
   const [contactId, setContactId] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -94,11 +95,12 @@ export function SharedExpensesView() {
       (r) =>
         (!q || r.title.toLowerCase().includes(q)) &&
         (!status || r.status === status) &&
+        (!hideSettled || r.status !== "SETTLED") &&
         (!from || r.expense_date >= from) &&
         (!to || r.expense_date <= to) &&
         (!inContact || inContact.has(r.id)),
     );
-  }, [rows, search, status, contactId, from, to, byContact]);
+  }, [rows, search, status, hideSettled, contactId, from, to, byContact]);
 
   async function openEdit(expense: SharedExpenseSummary) {
     const { data, error: e } = await getSupabaseBrowserClient()
@@ -141,6 +143,10 @@ export function SharedExpensesView() {
           <option value="PARTIAL">Partially settled</option>
           <option value="SETTLED">Settled</option>
         </Select>
+        <label className="flex items-center gap-1.5 text-sm text-muted">
+          <input type="checkbox" checked={hideSettled} onChange={(e) => setHideSettled(e.target.checked)} />
+          Hide settled
+        </label>
         <Select
           aria-label="Contact"
           className="w-44"
@@ -216,7 +222,7 @@ export function SharedExpensesView() {
               <tr>
                 <th className="px-3 py-2">Date</th>
                 <th className="px-3 py-2">Title</th>
-                <th className="px-3 py-2 text-right">Original</th>
+                <th className="px-3 py-2 text-right">Total</th>
                 <th className="px-3 py-2 text-right">My share</th>
                 <th className="px-3 py-2 text-right">Repaid</th>
                 <th className="px-3 py-2 text-right">Outstanding</th>

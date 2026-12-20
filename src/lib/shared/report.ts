@@ -4,6 +4,8 @@ import type { TransactionType } from "@/types";
 
 /** A row of the transaction_report view. */
 export interface ReportRow {
+  /** Transaction id (also set on a category slice's extra row). */
+  id?: string;
   transaction_date: string;
   transaction_type: TransactionType;
   /** Full bank amount (for personal-category slices: the slice amount). */
