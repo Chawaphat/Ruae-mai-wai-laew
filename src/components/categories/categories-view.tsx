@@ -61,6 +61,7 @@ export function CategoriesView() {
               <CategoryIcon name={c.icon} color={c.color} />
               <span className="min-w-0 flex-1 truncate text-sm">
                 {categoryLabel(c.name)}
+                {c.is_saving ? <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-medium text-primary">Savings</span> : null}
                 {c.is_monthly ? <span className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-medium text-primary">Monthly</span> : null}
               </span>
               <Button variant="ghost" aria-label={`Edit ${c.name}`} onClick={() => setEditor({ mode: "edit", category: c })}>
@@ -132,6 +133,7 @@ function CategoryDialog({ editor, usedColors, userId, onClose, onSaved }: { edit
   const [color, setColor] = useState<string>(existing?.color ?? CATEGORY_COLORS.find((c) => !usedColors.includes(c)) ?? CATEGORY_COLORS[0]);
   const freeColors = CATEGORY_COLORS.filter((c) => !usedColors.includes(c) || c === color);
   const [isMonthly, setIsMonthly] = useState(existing?.is_monthly ?? false);
+  const [isSaving, setIsSaving] = useState(existing?.is_saving ?? false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -144,8 +146,8 @@ function CategoryDialog({ editor, usedColors, userId, onClose, onSaved }: { edit
     setSaving(true);
     try {
       const supabase = getSupabaseBrowserClient();
-      if (existing) await updateCategory(supabase, existing.id, { ...parsed.data, isMonthly: type === "EXPENSE" ? isMonthly : undefined });
-      else await createCategory(supabase, userId, type, { ...parsed.data, isMonthly });
+      if (existing) await updateCategory(supabase, existing.id, { ...parsed.data, isMonthly: type === "EXPENSE" ? isMonthly : undefined, isSaving });
+      else await createCategory(supabase, userId, type, { ...parsed.data, isMonthly, isSaving });
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save the category.");
@@ -187,6 +189,13 @@ function CategoryDialog({ editor, usedColors, userId, onClose, onSaved }: { edit
             ))}
           </div>
         </Field>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={isSaving} onChange={(e) => setIsSaving(e.target.checked)} />
+          <span>
+            Savings category
+            <span className="block text-xs text-muted">Choosing it on a transaction asks for a savings account. It is reported under Savings on the Dashboard, not as spending.</span>
+          </span>
+        </label>
         {type === "EXPENSE" ? (
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1" checked={isMonthly} onChange={(e) => setIsMonthly(e.target.checked)} />

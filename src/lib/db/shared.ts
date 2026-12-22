@@ -95,6 +95,17 @@ export async function listContacts(supabase: AppSupabaseClient): Promise<Contact
   return data;
 }
 
+/** Contacts that are linked to at least one bank account (merchant). */
+export async function listLinkedContacts(supabase: AppSupabaseClient): Promise<Contact[]> {
+  const [contacts, { data, error }] = await Promise.all([
+    listContacts(supabase),
+    supabase.from("merchants").select("contact_id").not("contact_id", "is", null).limit(PAGE),
+  ]);
+  if (error) throw new DbError("Could not load contacts.", error.code);
+  const linked = new Set(data.map((m) => m.contact_id));
+  return contacts.filter((c) => linked.has(c.id));
+}
+
 export async function createContact(supabase: AppSupabaseClient, name: string, note: string): Promise<Contact> {
   const { data, error } = await supabase
     .from("contacts")

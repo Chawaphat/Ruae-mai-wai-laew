@@ -94,7 +94,10 @@ export function SplitDialog({
 
   const keys = useMemo(() => [OWNER, ...selected], [selected]);
   const equal = useMemo(() => equalSplit(total, keys.length), [total, keys.length]);
-  const shares: Array<number | null> = method === "EQUAL" ? equal : keys.map((k) => (custom[k]?.trim() ? parseUserAmountToSatang(custom[k]) : null));
+  // In custom mode your share is whatever the friends do not take.
+  const friendShares = selected.map((k) => (custom[k]?.trim() ? parseUserAmountToSatang(custom[k]) : null));
+  const ownerAuto = total - friendShares.reduce<number>((a, b) => a + (b ?? 0), 0);
+  const shares: Array<number | null> = method === "EQUAL" ? equal : [ownerAuto, ...friendShares];
   const validation = validateShares(total, shares);
   const sum = shares.reduce<number>((a, b) => a + (b ?? 0), 0);
   const nameOf = (id: string) => contacts.find((c) => c.id === id)?.name ?? "Unknown";
@@ -211,8 +214,11 @@ export function SplitDialog({
             <legend className="mb-1.5 text-sm font-medium">Participants</legend>
             <ul className="space-y-1.5 rounded-lg border border-border p-2 text-sm">
               <li className="flex items-center gap-2">
-                <span className="flex-1 font-medium">Me (always included)</span>
-                <ShareCell method={method} value={custom[OWNER] ?? ""} satang={equal[0]} onChange={(v) => setCustom((c) => ({ ...c, [OWNER]: v }))} label="My share" />
+                <span className="flex-1 font-medium">
+                  Me (always included)
+                  {method === "CUSTOM" ? <span className="ml-1 text-xs font-normal text-muted">· the rest, calculated automatically</span> : null}
+                </span>
+                <ShareCell method="EQUAL" value="" satang={method === "CUSTOM" ? ownerAuto : equal[0]} onChange={() => undefined} label="My share" />
               </li>
               {selected.map((id, i) => (
                 <li key={id} className="flex items-center gap-2">

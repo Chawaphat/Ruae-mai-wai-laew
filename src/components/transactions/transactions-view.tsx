@@ -1,25 +1,23 @@
 "use client";
 
+import { SavingsPickDialog } from "@/components/savings/savings-pick-dialog";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowLeftRight, ArrowUp, HandCoins, Pencil, CalendarClock, Plus, Scissors, Split, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Pencil, CalendarClock, Plus, Split, Trash2 } from "lucide-react";
 import { Dialog } from "@/components/ui/dialog";
 import { Alert, Button, Card, EmptyState, Input, PageHeader, Select, Spinner } from "@/components/ui";
 import { CategoryChips } from "@/components/categories/category-chips";
 import { PeriodSelector } from "@/components/ui/period-selector";
 import { useCategories } from "@/hooks/use-categories";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import { addManualTransaction, deleteTransaction, queryTransactions, updateTransaction, updateTransactionCategory, type SortField } from "@/lib/db/transactions";
-import { SplitDialog } from "@/components/shared/split-dialog";
-import { LinkIncomeDialog } from "@/components/shared/link-income-dialog";
+import { addManualTransaction, deleteTransaction, queryTransactions, updateTransaction, updateTransactionCategory, type HiddenTreatment, type SortField } from "@/lib/db/transactions";
+import { TransactionToolsDialog, type ToolTab } from "@/components/transactions/transaction-tools-dialog";
 import { SettlementsDialog } from "@/components/shared/settlements-dialog";
-import { SetTreatmentDialog } from "@/components/treatment/set-treatment-dialog";
 import { TreatmentDetailDialog } from "@/components/treatment/treatment-detail-dialog";
 import { PlanLinkDialog } from "@/components/recurring/plan-link-dialog";
 import { listPlanPayments, listRecurringPlans, type PlanPayment, type RecurringPlan } from "@/lib/db/recurring";
 import { categorySlicesFor, treatmentTagsFor, type CategorySlice, type TransactionTreatmentTag } from "@/lib/db/treatments";
 import { KIND_LABEL } from "@/lib/treatment/status";
-import { linkedIncomeAmounts, sharedExpenseIdsFor, sharedStatusesFor, type SharedStatus } from "@/lib/db/shared";
-import { categoriesForType } from "@/lib/utils/bulk-categorize";
+import { listLinkedContacts, linkedIncomeAmounts, sharedExpenseIdsFor, sharedStatusesFor, type SharedStatus } from "@/lib/db/shared";
 import { formatDate, formatMonth, formatTime, pad2 } from "@/lib/utils/date";
 import { formatSatang, numericToSatang, parseUserAmountToSatang, satangToDecimalString } from "@/lib/utils/money";
 import { categoryLabel } from "@/lib/utils/category-label";
@@ -28,14 +26,23 @@ import type { Category, TransactionRow, TransactionType } from "@/types";
 
 const PAGE_SIZE = 25;
 
+const HIDE_OPTIONS: Array<{ id: HiddenTreatment; label: string }> = [
+  { id: "PASS_THROUGH", label: "Pass-through" },
+  { id: "TRANSFER", label: "Own-account transfer" },
+  { id: "REIMBURSEMENT", label: "Reimbursement (fully linked)" },
+];
+
 export function TransactionsView() {
   const now = new Date();
   const { categories } = useCategories();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState<number | null>(now.getMonth() + 1);
   const [type, setType] = useState<TransactionType | "">("");
-  const [categoryId, setCategoryId] = useState("");
-  const [hideTreatment, setHideTreatment] = useState<"" | "PASS_THROUGH" | "TRANSFER" | "REIMBURSEMENT" | "ALL">("");
+  const [categoryIds, setCategoryIds] = useState<string[]>([]);
+  const [hideTreatment, setHideTreatment] = useState<HiddenTreatment[]>([]);
+  const [showCategories, setShowCategories] = useState(false);
+  const [contactId, setContactId] = useState("");
+  const [contacts, setContacts] = useState<Array<{ id: string; name: string }>>([]);
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [sortField, setSortField] = useState<SortField>("transaction_date");
@@ -52,16 +59,14 @@ export function TransactionsView() {
   const [sharedIds, setSharedIds] = useState<Map<string, string>>(new Map());
   const [sharedStatus, setSharedStatus] = useState<Map<string, SharedStatus>>(new Map());
   const [linked, setLinked] = useState<Map<string, number>>(new Map());
-  const [linking, setLinking] = useState<TransactionRow | null>(null);
+  const [tools, setTools] = useState<{ row: TransactionRow; tab: ToolTab } | null>(null);
   const [viewShared, setViewShared] = useState<string | null>(null);
   const [tags, setTags] = useState<Map<string, TransactionTreatmentTag[]>>(new Map());
   const [planDialog, setPlanDialog] = useState<TransactionRow | null>(null);
+  const [savingDialog, setSavingDialog] = useState<TransactionRow | null>(null);
   const [planLinks, setPlanLinks] = useState<Map<string, PlanPayment[]>>(new Map());
   const [plans, setPlans] = useState<RecurringPlan[]>([]);
   const [slices, setSlices] = useState<Map<string, CategorySlice[]>>(new Map());
-  const [splitting, setSplitting] = useState<TransactionRow | null>(null);
-  const [catSplitting, setCatSplitting] = useState<TransactionRow | null>(null);
-  const [treating, setTreating] = useState<TransactionRow | null>(null);
   const [viewTreatment, setViewTreatment] = useState<string | null>(null);
 
   useEffect(() => {
@@ -80,9 +85,10 @@ export function TransactionsView() {
       year,
       month,
       type: type || null,
-      categoryId: categoryId || null,
-      hideTreatment: hideTreatment || null,
+      categoryIds,
+      hideTreatments: hideTreatment,
       search,
+      contactId,
       sortField,
       ascending,
       page,
@@ -113,7 +119,11 @@ export function TransactionsView() {
     return () => {
       active = false;
     };
-  }, [year, month, type, categoryId, hideTreatment, search, sortField, ascending, page, version]);
+  }, [year, month, type, categoryIds, hideTreatment, search, contactId, sortField, ascending, page, version]);
+
+  useEffect(() => {
+    listLinkedContacts(getSupabaseBrowserClient()).then((c) => setContacts(c.filter((x) => !x.is_archived)), () => {});
+  }, [version]);
 
   const reload = useCallback(() => setVersion((v) => v + 1), []);
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -132,6 +142,18 @@ export function TransactionsView() {
     setPage(1);
   }
 
+  const filterCategories = categories.filter((c) => !type || c.type === type);
+
+  // Amount per category for a transaction split between categories; the main category keeps the rest.
+  const splitAmounts = (t: TransactionRow): Record<string, number> => {
+    const parts = slices.get(t.id) ?? [];
+    if (parts.length === 0) return {};
+    const out: Record<string, number> = {};
+    for (const sl of parts) if (sl.categoryId) out[sl.categoryId] = (out[sl.categoryId] ?? 0) + sl.amountSatang;
+    if (t.category_id && (tags.get(t.id) ?? []).length === 0) out[t.category_id] = numericToSatang(t.amount) - parts.reduce((a, sl) => a + sl.amountSatang, 0);
+    return out;
+  };
+
   const isMonthlyRow = (t: TransactionRow) =>
     [t.category_id, ...(slices.get(t.id) ?? []).map((s) => s.categoryId)].some((id) => id && categories.find((c) => c.id === id)?.is_monthly);
 
@@ -143,6 +165,7 @@ export function TransactionsView() {
       await updateTransactionCategory(getSupabaseBrowserClient(), row.id, next);
       setError(null);
       if (category?.is_monthly && row.transaction_type === "EXPENSE") setPlanDialog({ ...row, category_id: next });
+      if (category?.is_saving) setSavingDialog({ ...row, category_id: next });
     } catch (e) {
       setRows((rs) => rs.map((r) => (r.id === row.id ? { ...r, category_id: previous } : r)));
       setError(e instanceof Error ? e.message : "Could not update the category.");
@@ -176,67 +199,153 @@ export function TransactionsView() {
       />
 
       <Card className="mb-4 flex flex-wrap items-end gap-3">
-        <PeriodSelector
-          year={year}
-          month={month}
-          onChange={(y, m) => {
-            setYear(y);
-            setMonth(m);
-            setPage(1);
-          }}
-        />
-        <Select
-          aria-label="Type"
-          className="w-36"
-          value={type}
-          onChange={(e) => {
-            setType(e.target.value as TransactionType | "");
-            setPage(1);
-          }}
-        >
-          <option value="">All types</option>
-          <option value="INCOME">Income</option>
-          <option value="EXPENSE">Expense</option>
-        </Select>
+        <div className="flex w-full flex-wrap items-center gap-3">
+          <PeriodSelector
+            year={year}
+            month={month}
+            onChange={(y, m) => {
+              setYear(y);
+              setMonth(m);
+              setPage(1);
+            }}
+          />
+        </div>
+        <div role="group" aria-label="Type" className="flex w-full gap-1.5">
+          {([["", "All types"], ["INCOME", "Income"], ["EXPENSE", "Expense"]] as const).map(([v, label]) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={type === v}
+              onClick={() => {
+                setType(v);
+                // Categories of the other type no longer apply.
+                if (v) setCategoryIds((ids) => ids.filter((id) => id === "none" || categories.find((c) => c.id === id)?.type === v));
+                setPage(1);
+              }}
+              className={cn(
+                "rounded-full border px-3 py-1 text-sm transition-colors",
+                type === v ? "border-primary bg-primary-soft font-medium text-primary" : "border-border bg-surface text-muted hover:border-primary hover:text-foreground",
+              )}
+            >
+              {type === v ? "✓ " : ""}
+              {label}
+            </button>
+          ))}
+          <button
+            type="button"
+            aria-expanded={showCategories}
+            onClick={() => setShowCategories((v) => !v)}
+            className="ml-auto rounded-full border border-border bg-surface px-3 py-1 text-sm text-muted transition-colors hover:border-primary hover:text-foreground"
+          >
+            {showCategories ? "Hide categories" : `Categories${categoryIds.length ? ` (${categoryIds.length})` : ""}`}
+          </button>
+        </div>
+        {showCategories ? (
         <Select
           aria-label="Category"
-          className="w-44"
-          value={categoryId}
+          className="w-full sm:w-44 lg:hidden"
+          value={categoryIds[0] ?? ""}
           onChange={(e) => {
-            setCategoryId(e.target.value);
+            setCategoryIds(e.target.value ? [e.target.value] : []);
             setPage(1);
           }}
         >
           <option value="">All categories</option>
           <option value="none">Uncategorized</option>
-          {categories.map((c) => (
+          {filterCategories.map((c) => (
             <option key={c.id} value={c.id}>
-              {categoryLabel(c.name)} · {c.type === "INCOME" ? "รายรับ" : "รายจ่าย"}
+              {categoryLabel(c.name)}
+              {type ? "" : ` · ${c.type === "INCOME" ? "รายรับ" : "รายจ่าย"}`}
             </option>
           ))}
         </Select>
-        <Select
-          aria-label="Treatment"
-          className="w-64"
-          value={hideTreatment}
-          onChange={(e) => {
-            setHideTreatment(e.target.value as typeof hideTreatment);
-            setPage(1);
-          }}
-        >
-          <option value="">Show all treatments</option>
-          <option value="PASS_THROUGH">Hide Pass-through</option>
-          <option value="TRANSFER">Hide Own-account transfer</option>
-          <option value="REIMBURSEMENT">Hide Reimbursement (fully linked)</option>
-          <option value="ALL">Hide all</option>
-        </Select>
-        <Input
-          aria-label="Search descriptions"
-          placeholder="Search description"
-          className="w-56"
-          value={searchInput}
-          onChange={(e) => setSearchInput(e.target.value)}
-        />
+        ) : null}
+        {showCategories ? (
+        <div role="group" aria-label="Category filter" className="hidden w-full flex-wrap gap-1.5 lg:flex">
+          {[{ id: "none", name: "Uncategorized", type: "" }, ...filterCategories].map((c) => {
+            const on = categoryIds.includes(c.id);
+            return (
+              <button
+                key={c.id}
+                type="button"
+                aria-pressed={on}
+                onClick={() => {
+                  setCategoryIds((ids) => (ids.includes(c.id) ? ids.filter((x) => x !== c.id) : [...ids, c.id]));
+                  setPage(1);
+                }}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors",
+                  on ? "border-primary bg-primary-soft font-medium text-primary" : "border-border bg-surface text-muted hover:border-primary hover:text-foreground",
+                )}
+              >
+                {on ? <span aria-hidden>✓</span> : null}
+                {categoryLabel(c.name)}
+                {!type && c.type ? <span className="text-[10px] opacity-60">{c.type === "INCOME" ? "รายรับ" : "รายจ่าย"}</span> : null}
+              </button>
+            );
+          })}
+          {categoryIds.length > 0 ? (
+            <button type="button" className="px-2 text-xs text-muted underline" onClick={() => setCategoryIds([])}>
+              Clear
+            </button>
+          ) : null}
+        </div>
+        ) : null}
+        <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          <legend className="sr-only">Hide treatments</legend>
+          <label className="flex items-center gap-1.5 font-medium">
+            <input
+              type="checkbox"
+              checked={hideTreatment.length === HIDE_OPTIONS.length}
+              onChange={(e) => {
+                setHideTreatment(e.target.checked ? HIDE_OPTIONS.map((o) => o.id) : []);
+                setPage(1);
+              }}
+            />
+            Hide all
+          </label>
+          {HIDE_OPTIONS.map((o) => (
+            <label key={o.id} className="flex items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={hideTreatment.includes(o.id)}
+                onChange={(e) => {
+                  setHideTreatment((h) => (e.target.checked ? [...h, o.id] : h.filter((x) => x !== o.id)));
+                  setPage(1);
+                }}
+              />
+              {o.label}
+            </label>
+          ))}
+        </fieldset>
+        <div className="flex w-full flex-wrap gap-3">
+          <Select
+            aria-label="Filter by contact"
+            className="w-full sm:w-48"
+            value={contactId}
+            onChange={(e) => {
+              setContactId(e.target.value);
+              setPage(1);
+            }}
+          >
+            <option value="">All contacts</option>
+            <option value="none">No contact</option>
+            {contacts.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </Select>
+          <div className="min-w-48 flex-1">
+          <Input
+            aria-label="Search descriptions"
+            placeholder="Search description"
+            className="w-full"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+          />
+          </div>
+        </div>
       </Card>
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
@@ -246,9 +355,20 @@ export function TransactionsView() {
       ) : null}
 
       {rows.length > 0 ? (
-        <div className={cn("overflow-x-auto rounded-xl border border-border bg-surface", loading && "opacity-60")}>
-          <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="border-b border-border bg-background text-xs uppercase text-muted">
+        <div className="mb-2 flex items-center gap-2 text-xs text-muted md:hidden">
+          Sort by
+          {(["transaction_date", "amount"] as const).map((f) => (
+            <Button key={f} variant={sortField === f ? "secondary" : "ghost"} onClick={() => toggleSort(f)}>
+              {f === "amount" ? "Amount" : "Date"} {sortField === f ? <SortIcon className="inline size-3" aria-hidden /> : null}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+
+      {rows.length > 0 ? (
+        <div className={cn("overflow-x-auto rounded-xl border border-border bg-surface rounded-xl border border-border bg-surface", loading && "opacity-60")}>
+          <table className="block w-full text-left text-sm md:table md:min-w-[720px]">
+            <thead className="hidden border-b border-border bg-background text-xs uppercase text-muted md:table-header-group">
               <tr>
                 <th className="px-3 py-2" aria-sort={sortField === "transaction_date" ? (ascending ? "ascending" : "descending") : "none"}>
                   <button type="button" className="inline-flex items-center gap-1 uppercase" onClick={() => toggleSort("transaction_date")}>
@@ -267,14 +387,14 @@ export function TransactionsView() {
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="block md:table-row-group">
               {rows.map((t) => (
-                <tr key={t.id} className="border-b border-border last:border-0">
-                  <td className="whitespace-nowrap px-3 py-2">
+                <tr key={t.id} className="grid grid-cols-[1fr_auto] items-start gap-x-2 border-b border-border p-3 last:border-0 md:table-row md:p-0">
+                  <td className="order-1 whitespace-nowrap md:table-cell md:px-3 md:py-2">
                     {formatDate(t.transaction_date)}
                     <div className="text-xs text-muted">{formatTime(t.transaction_time)}</div>
                   </td>
-                  <td className="px-3 py-2">
+                  <td className="order-3 col-span-2 mt-1 md:table-cell md:px-3 md:py-2">
                     <div>
                       {t.contact_name ? (
                         <span title={t.description} className="font-medium">
@@ -293,7 +413,11 @@ export function TransactionsView() {
                           {sharedStatus.get(t.id) === "SETTLED" ? "Shared complete ✓" : "Shared · not complete"}
                         </button>
                       ) : null}
-                      {(tags.get(t.id) ?? []).map((tag) => (
+                      {(tags.get(t.id) ?? []).map((tag) => tag.isSavings ? (
+                        <span key={tag.treatmentId} className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-medium text-primary" title={`${tag.title} · ${formatSatang(tag.amountSatang)}`}>
+                          Savings
+                        </span>
+                      ) : (
                         <button
                           key={tag.treatmentId}
                           type="button"
@@ -304,11 +428,6 @@ export function TransactionsView() {
                           {KIND_LABEL[tag.kind]}
                           {tag.amountSatang < numericToSatang(t.amount) ? " · partial" : ""}
                         </button>
-                      ))}
-                      {(slices.get(t.id) ?? []).map((sl) => (
-                        <span key={sl.categoryId ?? "none"} className="ml-2 rounded-full bg-background px-2 py-0.5 text-xs text-muted" title="Part of this transaction in another category">
-                          {sl.categoryId ? categoryLabel(categories.find((c) => c.id === sl.categoryId)?.name ?? "Category") : "Uncategorized"} {formatSatang(sl.amountSatang)}
-                        </span>
                       ))}
                       {(planLinks.get(t.id) ?? []).map((l) => (
                         <button key={l.id} type="button" className="ml-2 rounded-full bg-primary-soft px-2 py-0.5 text-xs font-medium text-primary" title="Linked monthly plan" onClick={() => setPlanDialog(t)}>
@@ -335,33 +454,22 @@ export function TransactionsView() {
                           type={t.transaction_type}
                           value={t.category_id}
                           splitIds={(slices.get(t.id) ?? []).flatMap((sl) => (sl.categoryId ? [sl.categoryId] : []))}
+                          amounts={splitAmounts(t)}
                           label={`Category for ${t.description}`}
                           onChange={(c) => void quickCategory(t, c)}
                         />
                       </div>
                     )}
                   </td>
-                  <td className="px-3 py-2 text-muted">{[...new Set([t.category_id, ...(slices.get(t.id) ?? []).map((sl) => sl.categoryId)])].map(catLabel).join(", ")}</td>
-                  <td className={cn("whitespace-nowrap px-3 py-2 text-right font-medium", t.transaction_type === "INCOME" && "text-primary")}>
+                  <td className="hidden px-3 py-2 text-muted md:table-cell">{[...new Set([t.category_id, ...(slices.get(t.id) ?? []).map((sl) => sl.categoryId)])].map(catLabel).join(", ")}</td>
+                  <td className={cn("order-2 whitespace-nowrap text-right font-medium md:table-cell md:px-3 md:py-2", t.transaction_type === "INCOME" && "text-primary")}>
                     {t.transaction_type === "INCOME" ? "+" : "−"}
                     {formatSatang(numericToSatang(t.amount))}
                   </td>
-                  <td className="px-3 py-2">
-                    <div className="flex gap-1">
-                      {t.transaction_type === "EXPENSE" ? (
-                        <Button variant="ghost" aria-label={`${sharedIds.has(t.id) ? "Edit split of" : "Split"} ${t.description}`} title={sharedIds.has(t.id) ? "Edit split" : "Split expense"} onClick={() => setSplitting(t)}>
-                          <Split className="size-4" aria-hidden />
-                        </Button>
-                      ) : (
-                        <Button variant="ghost" aria-label={`Link ${t.description} as repayment`} title="Link as repayment" onClick={() => setLinking(t)}>
-                          <HandCoins className="size-4" aria-hidden />
-                        </Button>
-                      )}
-                      <Button variant="ghost" aria-label={`Split ${t.description} by category`} title="Split by category" onClick={() => setCatSplitting(t)}>
-                        <Scissors className="size-4" aria-hidden />
-                      </Button>
-                      <Button variant="ghost" aria-label={`Set treatment for ${t.description}`} title="Set treatment (pass-through / transfer)" onClick={() => setTreating(t)}>
-                        <ArrowLeftRight className="size-4" aria-hidden />
+                  <td className="order-4 col-span-2 mt-1 border-t border-border pt-1 md:table-cell md:border-0 md:px-3 md:py-2 md:pt-2">
+                    <div className="flex justify-end gap-1">
+                      <Button variant="ghost" aria-label={`Split or treat ${t.description}`} title="Split expense, split category, treatment" onClick={() => setTools({ row: t, tab: t.transaction_type === "EXPENSE" ? "split" : "category" })}>
+                        <Split className="size-4" aria-hidden />
                       </Button>
                       <Button variant="ghost" aria-label={`Edit ${t.description}`} onClick={() => setEditing(t)}>
                         <Pencil className="size-4" aria-hidden />
@@ -405,7 +513,6 @@ export function TransactionsView() {
       {editing ? (
         <EditDialog
           transaction={editing}
-          categories={categories}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -414,46 +521,28 @@ export function TransactionsView() {
         />
       ) : null}
 
-      {splitting ? (
-        <SplitDialog
-          transaction={splitting}
-          sharedExpenseId={sharedIds.get(splitting.id) ?? null}
-          onClose={() => setSplitting(null)}
-          onSaved={() => {
-            setSplitting(null);
+      {tools ? (
+        <TransactionToolsDialog
+          transaction={tools.row}
+          initialTab={tools.tab}
+          sharedExpenseId={sharedIds.get(tools.row.id) ?? null}
+          linkedSatang={linked.get(tools.row.id) ?? 0}
+          onClose={() => setTools(null)}
+          onSaved={(result) => {
+            const row = tools.row;
+            setTools(null);
             reload();
-          }}
-        />
-      ) : null}
-      {linking ? (
-        <LinkIncomeDialog
-          transaction={linking}
-          availableSatang={numericToSatang(linking.amount) - (linked.get(linking.id) ?? 0)}
-          onClose={() => setLinking(null)}
-          onSaved={() => {
-            setLinking(null);
-            reload();
+            if (result?.monthly) setPlanDialog({ ...row, category_id: result.baseCategoryId });
           }}
         />
       ) : null}
       {planDialog ? <PlanLinkDialog transaction={planDialog} categories={categories} onClose={() => setPlanDialog(null)} onChanged={reload} /> : null}
-      {catSplitting ? (
-        <SetTreatmentDialog
-          mode="split"
-          transaction={catSplitting}
-          onClose={() => setCatSplitting(null)}
+      {savingDialog ? (
+        <SavingsPickDialog
+          transaction={savingDialog}
+          onClose={() => setSavingDialog(null)}
           onSaved={() => {
-            setCatSplitting(null);
-            reload();
-          }}
-        />
-      ) : null}
-      {treating ? (
-        <SetTreatmentDialog
-          transaction={treating}
-          onClose={() => setTreating(null)}
-          onSaved={() => {
-            setTreating(null);
+            setSavingDialog(null);
             reload();
           }}
         />
@@ -482,18 +571,15 @@ export function TransactionsView() {
 
 function EditDialog({
   transaction,
-  categories,
   onClose,
   onSaved,
 }: {
   transaction: TransactionRow;
-  categories: Category[];
   onClose: () => void;
   onSaved: () => void;
 }) {
   const [description, setDescription] = useState(transaction.description);
   const [type, setType] = useState<TransactionType>(transaction.transaction_type);
-  const [categoryId, setCategoryId] = useState(transaction.category_id ?? "");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -507,7 +593,8 @@ function EditDialog({
       await updateTransaction(getSupabaseBrowserClient(), transaction.id, {
         description,
         transaction_type: type,
-        category_id: categoryId || null,
+        // A category of the old type is no longer valid, so it is cleared when the type changes.
+        category_id: type !== transaction.transaction_type ? null : transaction.category_id,
       });
       onSaved();
     } catch (e) {
@@ -533,26 +620,11 @@ function EditDialog({
             id="edit-type"
             value={type}
             onChange={(e) => {
-              // A category of the old type is no longer valid, so it is cleared.
               setType(e.target.value as TransactionType);
-              setCategoryId("");
             }}
           >
             <option value="EXPENSE">Expense</option>
             <option value="INCOME">Income</option>
-          </Select>
-        </div>
-        <div>
-          <label className="text-sm font-medium" htmlFor="edit-cat">
-            Category
-          </label>
-          <Select id="edit-cat" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-            <option value="">Uncategorized</option>
-            {categoriesForType(categories, type).map((c) => (
-              <option key={c.id} value={c.id}>
-                {categoryLabel(c.name)}
-              </option>
-            ))}
           </Select>
         </div>
         <p className="text-xs text-muted">Date and amount come from the statement and cannot be edited.</p>

@@ -64,7 +64,15 @@ export interface AllocationView {
 const SUMMARY_COLUMNS =
   "id, kind, title, contact_id, contact_name, expected_amount, note, is_cancelled, is_acknowledged, created_at, updated_at, allocation_count, received_total, paid_total, held_amount, unreimbursed_amount, settled_amount, excess_amount, remaining_balance, status";
 
+/** Ids of the transfers that back savings accounts; Savings keeps them out of the Treatment screens. */
+export async function savingsTreatmentIds(supabase: AppSupabaseClient): Promise<Set<string>> {
+  const { data, error } = await supabase.from("treatments").select("id").not("savings_account_id", "is", null);
+  if (error) throw new DbError("Could not load treatments.", error.code);
+  return new Set(data.map((t) => t.id));
+}
+
 export async function listTreatments(supabase: AppSupabaseClient): Promise<TreatmentSummary[]> {
+  const hidden = await savingsTreatmentIds(supabase);
   const all: TreatmentSummary[] = [];
   for (let offset = 0; ; offset += PAGE) {
     const { data, error } = await supabase
@@ -77,7 +85,7 @@ export async function listTreatments(supabase: AppSupabaseClient): Promise<Treat
     all.push(...(data as unknown as TreatmentSummary[]));
     if (data.length < PAGE) break;
   }
-  return all;
+  return all.filter((t) => !hidden.has(t.id));
 }
 
 async function currentUserId(supabase: AppSupabaseClient): Promise<string> {
@@ -344,6 +352,8 @@ export interface TransactionTreatmentTag {
   kind: TreatmentKind;
   title: string;
   amountSatang: number;
+  /** Savings deposit/withdrawal: shown as Savings, not as a treatment. */
+  isSavings: boolean;
 }
 
 /** Active treatment slices per transaction, for badges in the transactions list. */
@@ -352,14 +362,14 @@ export async function treatmentTagsFor(supabase: AppSupabaseClient, transactionI
   const slices = (await listAllocationsForTransactions(supabase, transactionIds)).filter((s) => s.treatment_id);
   const ids = [...new Set(slices.map((s) => s.treatment_id as string))];
   if (ids.length === 0) return out;
-  const { data, error } = await supabase.from("treatments").select("id, kind, title, is_cancelled").in("id", ids);
+  const { data, error } = await supabase.from("treatments").select("id, kind, title, is_cancelled, savings_account_id").in("id", ids);
   if (error) throw new DbError("Could not load treatments.", error.code);
   const byId = new Map(data.filter((t) => !t.is_cancelled).map((t) => [t.id, t]));
   for (const s of slices) {
     const t = byId.get(s.treatment_id as string);
     if (!t) continue;
     const list = out.get(s.transaction_id) ?? [];
-    list.push({ treatmentId: t.id, kind: t.kind as TreatmentKind, title: t.title, amountSatang: s.amountSatang });
+    list.push({ treatmentId: t.id, kind: t.kind as TreatmentKind, title: t.title, amountSatang: s.amountSatang, isSavings: t.savings_account_id !== null });
     out.set(s.transaction_id, list);
   }
   return out;

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Alert, Button, Card, EmptyState, Spinner } from "@/components/ui";
 import { PeriodSelector } from "@/components/ui/period-selector";
 import { EChart } from "./echart";
+import { SavingsCard } from "@/components/savings/savings-card";
 import { MonthlyCommitmentsCard } from "@/components/recurring/monthly-commitments-card";
 import { useCategories } from "@/hooks/use-categories";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -215,6 +216,8 @@ export function DashboardView() {
           ) : null}
 
           {month ? <MonthlyCommitmentsCard year={year} month={month} /> : null}
+
+          <SavingsCard year={year} month={month} incomeSatang={report?.grossIncome ?? 0} />
 
           {rows.length === 0 ? (
             <EmptyState title="No transactions in this period" description="Import a statement or pick another month." />

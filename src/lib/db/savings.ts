@@ -1,6 +1,9 @@
 import type { AppSupabaseClient } from "@/lib/supabase/client";
 import { numericToSatang, satangToDecimalString } from "@/lib/utils/money";
+import { monthRange, yearRange } from "@/lib/utils/date";
+import { remainingSatang } from "@/lib/treatment/allocations";
 import { DbError } from "./categories";
+import { activeDrafts, createTreatment, linkTransaction, setTreatmentAcknowledged, sharedCommittedSatang } from "./treatments";
 
 export interface SavingsAccount {
   id: string;
@@ -81,4 +84,63 @@ export async function saveSavingsBalance(supabase: AppSupabaseClient, accountId:
 export async function deleteSavingsBalance(supabase: AppSupabaseClient, id: string): Promise<void> {
   const { error } = await supabase.from("savings_balances").delete().eq("id", id);
   if (error) fail(error, "Could not delete the balance.");
+}
+
+/**
+ * Records a transaction as a deposit to (EXPENSE) or withdrawal from (INCOME) a savings account:
+ * the unallocated part of the transaction joins that account's own-account transfer, which keeps
+ * it out of spending. One transfer treatment is kept per account and counts as accounted for.
+ */
+export async function assignTransactionToSavings(supabase: AppSupabaseClient, transactionId: string, transactionSatang: number, accountId: string): Promise<void> {
+  const { data: account, error: accountError } = await supabase.from("savings_accounts").select("name").eq("id", accountId).single();
+  if (accountError) throw new DbError("Could not load the savings account.", accountError.code);
+  const { data: existing, error } = await supabase
+    .from("treatments")
+    .select("id")
+    .eq("savings_account_id", accountId)
+    .eq("is_cancelled", false)
+    .order("created_at")
+    .limit(1);
+  if (error) throw new DbError("Could not load the savings transfer.", error.code);
+  let treatmentId = existing[0]?.id;
+  if (!treatmentId) {
+    treatmentId = await createTreatment(supabase, { kind: "TRANSFER", title: `Savings: ${account.name}`, contactId: null, expectedSatang: null, note: "", savingsAccountId: accountId });
+    await setTreatmentAcknowledged(supabase, treatmentId, true);
+  }
+  const others = (await activeDrafts(supabase, transactionId)).filter((d) => d.treatmentId !== treatmentId);
+  const free = remainingSatang(transactionSatang, await sharedCommittedSatang(supabase, transactionId), others);
+  if (free <= 0) throw new DbError("Nothing of this transaction is left to move to savings.", "23514");
+  await linkTransaction(supabase, transactionId, treatmentId, free);
+}
+
+export interface SavingsFlow {
+  accountId: string;
+  depositedSatang: number;
+  withdrawnSatang: number;
+}
+
+/** Deposits and withdrawals per savings account in a period (by transaction date). */
+export async function savingsFlows(supabase: AppSupabaseClient, year: number, month: number | null): Promise<SavingsFlow[]> {
+  const { data: treatments, error } = await supabase.from("treatments").select("id, savings_account_id").not("savings_account_id", "is", null);
+  if (error) throw new DbError("Could not load savings.", error.code);
+  const accountOf = new Map(treatments.map((t) => [t.id, t.savings_account_id as string]));
+  if (accountOf.size === 0) return [];
+  const { from, to } = month ? monthRange(year, month) : yearRange(year);
+  const { data, error: flowError } = await supabase
+    .from("treatment_allocation_report")
+    .select("treatment_id, transaction_type, amount")
+    .in("treatment_id", [...accountOf.keys()])
+    .gte("transaction_date", from)
+    .lt("transaction_date", to);
+  if (flowError) throw new DbError("Could not load savings.", flowError.code);
+  const out = new Map<string, SavingsFlow>();
+  for (const r of data) {
+    const accountId = accountOf.get(r.treatment_id as string);
+    if (!accountId) continue;
+    const f = out.get(accountId) ?? { accountId, depositedSatang: 0, withdrawnSatang: 0 };
+    if (r.transaction_type === "EXPENSE") f.depositedSatang += numericToSatang(r.amount as number);
+    else f.withdrawnSatang += numericToSatang(r.amount as number);
+    out.set(accountId, f);
+  }
+  return [...out.values()];
 }

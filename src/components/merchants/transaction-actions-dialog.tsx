@@ -95,7 +95,11 @@ export function TransactionActionsDialog({
         {ready ? (
           <>
             <div className="flex flex-wrap gap-1.5">
-              {tags.map((tag) => (
+              {tags.map((tag) => tag.isSavings ? (
+                <span key={tag.treatmentId} className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-medium text-primary">
+                  Savings
+                </span>
+              ) : (
                 <button
                   key={tag.treatmentId}
                   type="button"

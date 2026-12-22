@@ -21,3 +21,18 @@ body {
   color: var(--color-foreground);
   font-family: var(--font-sans);
 }
+
+/* 16px form text stops iOS Safari from zooming in on focus; max-width keeps fixed-width fields inside small screens. */
+input,
+select,
+textarea {
+  max-width: 100%;
+}
+
+@media (max-width: 639px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}

@@ -5,15 +5,20 @@ import { monthRange, yearRange } from "@/lib/utils/date";
 
 const PAGE = 1000;
 
+export type HiddenTreatment = "PASS_THROUGH" | "TRANSFER" | "REIMBURSEMENT";
+
 export interface TransactionFilters {
   year: number;
   /** 1-12, or null for the whole year */
   month: number | null;
   type: TransactionType | null;
-  categoryId: string | "none" | null;
+  /** Category ids, plus "none" for uncategorized. Empty means all. */
+  categoryIds: string[];
   search: string;
+  /** Contact id, "none" for transactions without a contact. Empty/undefined means all. */
+  contactId?: string;
   /** Hides transactions linked to an active treatment of this kind, fully repaid reimbursements, or all of them. */
-  hideTreatment?: "PASS_THROUGH" | "TRANSFER" | "REIMBURSEMENT" | "ALL" | null;
+  hideTreatments?: HiddenTreatment[];
 }
 
 export type SortField = "transaction_date" | "amount";
@@ -52,21 +57,30 @@ export async function queryTransactions(
     .gte("transaction_date", from)
     .lt("transaction_date", to);
   if (q.type) query = query.eq("transaction_type", q.type);
-  if (q.categoryId === "none") query = query.is("category_id", null);
-  else if (q.categoryId) {
-    // Also match transactions that hold a split part in this category.
-    const { data: parts, error: partsError } = await supabase
-      .from("transaction_allocations")
-      .select("transaction_id")
-      .eq("category_id", q.categoryId)
-      .is("treatment_id", null);
-    if (partsError) throw new DbError("Could not load transactions.", partsError.code);
-    const ids = [...new Set(parts.map((x) => x.transaction_id))];
-    query = ids.length > 0 ? query.or(`category_id.eq.${q.categoryId},id.in.(${ids.join(",")})`) : query.eq("category_id", q.categoryId);
+  if (q.categoryIds.length > 0) {
+    const real = q.categoryIds.filter((id) => id !== "none");
+    const conds: string[] = [];
+    if (q.categoryIds.includes("none")) conds.push("category_id.is.null");
+    if (real.length > 0) {
+      conds.push(`category_id.in.(${real.join(",")})`);
+      // Also match transactions that hold a split part in one of these categories.
+      const { data: parts, error: partsError } = await supabase
+        .from("transaction_allocations")
+        .select("transaction_id")
+        .in("category_id", real)
+        .is("treatment_id", null);
+      if (partsError) throw new DbError("Could not load transactions.", partsError.code);
+      const ids = [...new Set(parts.map((x) => x.transaction_id))];
+      if (ids.length > 0) conds.push(`id.in.(${ids.join(",")})`);
+    }
+    query = query.or(conds.join(","));
   }
-  if (q.hideTreatment === "PASS_THROUGH" || q.hideTreatment === "ALL") query = query.eq("has_pass_through", false);
-  if (q.hideTreatment === "TRANSFER" || q.hideTreatment === "ALL") query = query.eq("has_transfer", false);
-  if (q.hideTreatment === "REIMBURSEMENT" || q.hideTreatment === "ALL") query = query.eq("is_fully_reimbursed", false);
+  if (q.contactId === "none") query = query.is("contact_id", null);
+  else if (q.contactId) query = query.eq("contact_id", q.contactId);
+  const hidden = q.hideTreatments ?? [];
+  if (hidden.includes("PASS_THROUGH")) query = query.eq("has_pass_through", false);
+  if (hidden.includes("TRANSFER")) query = query.eq("has_transfer", false);
+  if (hidden.includes("REIMBURSEMENT")) query = query.eq("is_fully_reimbursed", false);
   const search = q.search.trim();
   if (search) query = query.or(descriptionOrContactFilter(search));
 

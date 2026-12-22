@@ -21,6 +21,7 @@ export type Database = {
           icon: string | null
           id: string
           is_monthly: boolean
+          is_saving: boolean
           name: string
           type: string
           user_id: string
@@ -32,6 +33,7 @@ export type Database = {
           icon?: string | null
           id?: string
           is_monthly?: boolean
+          is_saving?: boolean
           name: string
           type: string
           user_id: string
@@ -42,6 +44,7 @@ export type Database = {
           icon?: string | null
           id?: string
           is_monthly?: boolean
+          is_saving?: boolean
           name?: string
           type?: string
           user_id?: string

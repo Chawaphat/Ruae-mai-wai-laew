@@ -42,7 +42,7 @@ const cat = (id: string, type: "INCOME" | "EXPENSE", name = id): Category => ({
   user_id: "u",
   icon: null,
   color: null,
-  is_monthly: false,
+  is_monthly: false, is_saving: false,
   created_at: "",
 });
 

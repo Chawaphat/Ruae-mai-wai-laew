@@ -3,6 +3,7 @@
 import { CategoryIcon } from "./category-icon";
 import { categoriesForType } from "@/lib/utils/bulk-categorize";
 import { categoryLabel } from "@/lib/utils/category-label";
+import { formatSatang } from "@/lib/utils/money";
 import { cn } from "@/lib/utils/cn";
 import type { Category, TransactionType } from "@/types";
 
@@ -18,6 +19,7 @@ export function CategoryChips({
   disabled,
   label,
   splitIds = [],
+  amounts = {},
 }: {
   categories: Category[];
   type: TransactionType;
@@ -27,12 +29,15 @@ export function CategoryChips({
   label: string;
   /** Categories holding a split part of this transaction: shown ticked, edited via Split by category. */
   splitIds?: string[];
+  /** Satang of each category in a split transaction, shown next to its name. */
+  amounts?: Record<string, number>;
 }) {
   return (
     <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
       {categoriesForType(categories, type).map((c) => {
         const active = c.id === value;
         const inSplit = !active && splitIds.includes(c.id);
+        const amount = amounts[c.id];
         return (
           <button
             key={c.id}
@@ -50,6 +55,7 @@ export function CategoryChips({
               <CategoryIcon name={c.icon} color={c.color} />
             </span>
             {c.name}
+            {amount !== undefined ? <span className="font-normal">{formatSatang(amount)}</span> : null}
             {inSplit ? <span aria-hidden>✓</span> : null}
           </button>
         );

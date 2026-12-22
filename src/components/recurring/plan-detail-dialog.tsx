@@ -84,7 +84,7 @@ export function PlanDetailDialog({ plan, onClose, onChanged }: { plan: Recurring
           <Spinner />
         ) : (
           <>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
                 <div className="text-xs text-muted">Per month (your share)</div>
                 <div className="font-medium">{formatSatang(dueSatang(terms))}</div>
