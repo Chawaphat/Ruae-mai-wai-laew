@@ -26,15 +26,15 @@ function addMonths(year: number, month: number, n: number): { year: number; mont
   return { year: Math.floor(idx / 12), month: (idx % 12) + 1 };
 }
 
-/** Planned monthly payments versus the transactions linked to each plan for the selected month. */
-export function MonthlyCommitmentsCard({ year, month }: { year: number; month: number }) {
+/** Planned monthly payments versus the transactions linked to each plan for the selected month, or summed over the whole year. */
+export function MonthlyCommitmentsCard({ year, month }: { year: number; month: number | null }) {
   const [plans, setPlans] = useState<RecurringPlan[] | null>(null);
   const [payments, setPayments] = useState<PlanPayment[]>([]);
   const [friends, setFriends] = useState<FriendSplit[]>([]);
 
   useEffect(() => {
     const supabase = getSupabaseBrowserClient();
-    Promise.all([listRecurringPlans(supabase), listPlanPayments(supabase, { fromPeriod: periodOf(year, month), toPeriod: periodOf(year, month) })]).then(
+    Promise.all([listRecurringPlans(supabase), listPlanPayments(supabase, { fromPeriod: periodOf(year, month ?? 1), toPeriod: periodOf(year, month ?? 12) })]).then(
       async ([p, pay]) => {
         const f = await friendSplitsFor(supabase, [...new Set(pay.map((x) => x.transactionId))]);
         setPlans(p);
@@ -45,8 +45,13 @@ export function MonthlyCommitmentsCard({ year, month }: { year: number; month: n
     );
   }, [year, month]);
 
+  const months = useMemo(() => (month ? [month] : Array.from({ length: 12 }, (_, i) => i + 1)), [month]);
   const terms = useMemo(() => (plans ?? []).map(planTerms), [plans]);
-  const planned = useMemo(() => commitmentFor(terms, year, month), [terms, year, month]);
+  const planned = useMemo(() => {
+    const sum = { mineSatang: 0 };
+    for (const m of months) sum.mineSatang += commitmentFor(terms, year, m).mineSatang;
+    return sum;
+  }, [terms, year, months]);
   const today = useMemo(() => {
     const d = new Date();
     return { year: d.getFullYear(), month: d.getMonth() + 1 };
@@ -54,23 +59,46 @@ export function MonthlyCommitmentsCard({ year, month }: { year: number; month: n
   const due = useMemo(
     () =>
       (plans ?? [])
-        .filter((p) => isDueIn(planTerms(p), year, month))
         .map((p) => {
           const t = planTerms(p);
-          const paid = payments.filter((x) => x.planId === p.id).reduce((a, x) => a + x.amountSatang, 0);
-          const mine = payments.filter((x) => x.planId === p.id);
-          const friendsOwe = friendProgress(p.shares, mine.map((x) => x.transactionId), friends).reduce((a, f) => a + friendOutstandingSatang(f), 0);
-          return { plan: p, due: dueSatang(t), paid, status: paymentStatus(t, year, month, paid, today), friendsOwe, hasFriends: p.shares.length > 0 };
-        }),
-    [plans, payments, friends, year, month, today],
+          const dueMonths = months.filter((m) => isDueIn(t, year, m));
+          let paid = 0;
+          let dueTotal = 0;
+          let paidTotal = 0;
+          let friendsOwe = 0;
+          let paidMonths = 0;
+          for (const m of dueMonths) {
+            const mine = payments.filter((x) => x.planId === p.id && x.period === periodOf(year, m));
+            const monthPaid = mine.reduce((a, x) => a + x.amountSatang, 0);
+            paid += monthPaid;
+            dueTotal += dueSatang(t);
+            paidTotal += Math.min(monthPaid, dueSatang(t));
+            if (monthPaid >= dueSatang(t)) paidMonths += 1;
+            friendsOwe += friendProgress(p.shares, mine.map((x) => x.transactionId), friends).reduce((a, f) => a + friendOutstandingSatang(f), 0);
+          }
+          return {
+            plan: p,
+            due: dueTotal,
+            paid,
+            paidTotal,
+            paidMonths,
+            monthsDue: dueMonths.length,
+            status: month ? paymentStatus(t, year, month, paid, today) : null,
+            friendsOwe,
+            hasFriends: p.shares.length > 0,
+          };
+        })
+        .filter((d) => d.monthsDue > 0),
+    [plans, payments, friends, year, month, months, today],
   );
-  const paidTotal = due.reduce((a, d) => a + Math.min(d.paid, d.due), 0);
+  const paidTotal = due.reduce((a, d) => a + d.paidTotal, 0);
   const friendsOwe = due.reduce((a, d) => a + d.friendsOwe, 0);
   const left = due.reduce((a, d) => a + Math.max(0, d.due - d.paid), 0);
   const outlook = useMemo(
-    () => Array.from({ length: 6 }, (_, i) => addMonths(year, month, i + 1)).map((m) => ({ ...m, ...commitmentFor(terms, m.year, m.month) })),
+    () => (month ? Array.from({ length: 6 }, (_, i) => addMonths(year, month, i + 1)).map((m) => ({ ...m, ...commitmentFor(terms, m.year, m.month) })) : []),
     [terms, year, month],
   );
+  const periodLabel = month ? formatMonth(year, month) : String(year);
 
   if (!plans) return null;
   return (
@@ -81,7 +109,7 @@ export function MonthlyCommitmentsCard({ year, month }: { year: number; month: n
           Manage plans
         </Link>
       </div>
-      <p className="mb-3 text-xs text-muted">Instalments and monthly bills due this month, and what you have already paid (transactions linked to each plan).</p>
+      <p className="mb-3 text-xs text-muted">Instalments and monthly bills due {month ? "this month" : `in ${year}`}, and what you have already paid (transactions linked to each plan).</p>
       <div className="grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">
         <div>
           <div className="text-xs text-muted">Must pay (your share)</div>
@@ -101,7 +129,7 @@ export function MonthlyCommitmentsCard({ year, month }: { year: number; month: n
         </div>
       </div>
       {due.length === 0 ? (
-        <p className="mt-3 text-xs text-muted">No plans are due in {formatMonth(year, month)}.</p>
+        <p className="mt-3 text-xs text-muted">No plans are due in {periodLabel}.</p>
       ) : (
         <ul className="mt-3 divide-y divide-border rounded-lg border border-border text-sm">
           {due.map((d) => (
@@ -111,7 +139,7 @@ export function MonthlyCommitmentsCard({ year, month }: { year: number; month: n
                 <span className="text-xs text-muted">
                   {formatSatang(d.paid)} / {formatSatang(d.due)}
                 </span>
-                <StatusBadge status={d.status} />
+                {d.status ? <StatusBadge status={d.status} /> : <span className="text-xs text-muted">{d.paidMonths}/{d.monthsDue} months paid</span>}
                 {d.hasFriends ? (
                   <span className={d.friendsOwe > 0 ? "text-xs text-danger" : "text-xs text-primary"}>{d.friendsOwe > 0 ? `friends owe ${formatSatang(d.friendsOwe)}` : "friends paid ✓"}</span>
                 ) : null}
@@ -120,6 +148,7 @@ export function MonthlyCommitmentsCard({ year, month }: { year: number; month: n
           ))}
         </ul>
       )}
+      {outlook.length > 0 ? (
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
         <span>Next months (your share):</span>
         {outlook.map((m) => (
@@ -128,6 +157,7 @@ export function MonthlyCommitmentsCard({ year, month }: { year: number; month: n
           </span>
         ))}
       </div>
+      ) : null}
     </Card>
   );
 }

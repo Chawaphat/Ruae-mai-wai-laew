@@ -9,13 +9,14 @@ import { SavingsCard } from "@/components/savings/savings-card";
 import { MonthlyCommitmentsCard } from "@/components/recurring/monthly-commitments-card";
 import { useCategories } from "@/hooks/use-categories";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import { recentTransactions } from "@/lib/db/transactions";
+import { fetchAccountBalance, recentTransactions, type AccountBalance } from "@/lib/db/transactions";
 import { fetchOutstandingSatang, fetchReportRows, fetchReportRowsByPlanMonth, fetchSettlements } from "@/lib/db/shared";
 import { fetchAllocationReport, fetchUnmatchedSatang } from "@/lib/db/treatments";
 import { buildCashMovement, type AllocationReportRow } from "@/lib/treatment/cash-movement";
 import { buildReport, reimbursementsByMonth, toChartRows, type ReportRow, type ReportView } from "@/lib/shared/report";
 import { breakdownByCategory, monthlyTrend, type CategoryBreakdownItem } from "@/lib/utils/summary";
-import { formatDate, formatMonth } from "@/lib/utils/date";
+import { cycleYearRange, formatDate } from "@/lib/utils/date";
+import { usePeriod } from "@/hooks/use-period";
 import { formatSatang, numericToSatang } from "@/lib/utils/money";
 import { categoryLabel } from "@/lib/utils/category-label";
 import { cn } from "@/lib/utils/cn";
@@ -68,9 +69,7 @@ function Breakdown({ items, total }: { items: CategoryBreakdownItem[]; total: nu
 }
 
 export function DashboardView() {
-  const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState<number | null>(now.getMonth() + 1);
+  const { year, setYear, month, setMonth, custom, setCustom, startDay, ready, range, title: periodLabel, rangeLabel } = usePeriod();
   const { categories } = useCategories();
   const [rows, setRows] = useState<ReportRow[] | null>(null);
   const [planRows, setPlanRows] = useState<ReportRow[] | null>(null);
@@ -80,6 +79,7 @@ export function DashboardView() {
   const [outstanding, setOutstanding] = useState(0);
   const [allocRows, setAllocRows] = useState<AllocationReportRow[]>([]);
   const [unmatched, setUnmatched] = useState(0);
+  const [balance, setBalance] = useState<AccountBalance | null>(null);
   const [view, setView] = useState<ReportView>("net");
   const [recent, setRecent] = useState<TransactionRow[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -87,21 +87,24 @@ export function DashboardView() {
   useEffect(() => {
     let active = true;
     const supabase = getSupabaseBrowserClient();
+    if (!ready) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setRows(null);
     setError(null);
+    const yearRange = cycleYearRange(year, startDay);
     Promise.all([
-      fetchReportRows(supabase, year, month),
-      fetchReportRowsByPlanMonth(supabase, year, month),
-      fetchReportRowsByPlanMonth(supabase, year, null),
-      fetchSettlements(supabase, year, month),
-      fetchSettlements(supabase, year, null),
+      fetchReportRows(supabase, range),
+      fetchReportRowsByPlanMonth(supabase, range),
+      fetchReportRowsByPlanMonth(supabase, yearRange),
+      fetchSettlements(supabase, range),
+      fetchSettlements(supabase, yearRange),
       fetchOutstandingSatang(supabase),
       recentTransactions(supabase),
-      fetchAllocationReport(supabase, year, month),
+      fetchAllocationReport(supabase, range),
       fetchUnmatchedSatang(supabase),
+      fetchAccountBalance(supabase, range),
     ])
-      .then(([period, planPeriod, planWhole, periodRepaid, yearRepaid, owed, latest, allocs, open]) => {
+      .then(([period, planPeriod, planWhole, periodRepaid, yearRepaid, owed, latest, allocs, open, bal]) => {
         if (!active) return;
         setRows(period);
         setPlanRows(planPeriod);
@@ -112,12 +115,13 @@ export function DashboardView() {
         setRecent(latest);
         setAllocRows(allocs);
         setUnmatched(open);
+        setBalance(bal);
       })
       .catch((e) => active && setError(e instanceof Error ? e.message : "Could not load the dashboard."));
     return () => {
       active = false;
     };
-  }, [year, month]);
+  }, [year, range, startDay, ready]);
 
   const report = useMemo(
     () => (rows ? buildReport(rows, repayments.reduce((a, r) => a + numericToSatang(r.amount), 0)) : null),
@@ -128,8 +132,8 @@ export function DashboardView() {
   const chartRows = useMemo(() => (planRows ? toChartRows(planRows, view) : []), [planRows, view]);
   const expenses = useMemo(() => breakdownByCategory(chartRows, "EXPENSE", categories), [chartRows, categories]);
   const incomes = useMemo(() => breakdownByCategory(chartRows, "INCOME", categories), [chartRows, categories]);
-  const trend = useMemo(() => (planYearRows ? monthlyTrend(toChartRows(planYearRows, view), year) : []), [planYearRows, year, view]);
-  const repaidByMonth = useMemo(() => reimbursementsByMonth(yearRepayments, year), [yearRepayments, year]);
+  const trend = useMemo(() => (planYearRows ? monthlyTrend(toChartRows(planYearRows, view), year, startDay) : []), [planYearRows, year, view, startDay]);
+  const repaidByMonth = useMemo(() => reimbursementsByMonth(yearRepayments, year, startDay), [yearRepayments, year, startDay]);
 
   const trendOption = useMemo(
     () => ({
@@ -147,7 +151,6 @@ export function DashboardView() {
     [trend, repaidByMonth, view],
   );
 
-  const periodLabel = month ? formatMonth(year, month) : String(year);
   const categoryName = (id: string | null) => (() => {
       const name = categories.find((c) => c.id === id)?.name;
       return name ? categoryLabel(name) : "Uncategorized";
@@ -160,7 +163,7 @@ export function DashboardView() {
           <h1 className="text-2xl font-semibold">Dashboard</h1>
           <p className="text-sm text-muted">{periodLabel}</p>
         </div>
-        <PeriodSelector year={year} month={month} onChange={(y, m) => (setYear(y), setMonth(m))} />
+        <PeriodSelector year={year} month={month} custom={custom} onCustomChange={setCustom} rangeLabel={rangeLabel} onChange={(y, m) => (setYear(y), setMonth(m), setCustom(null))} />
       </div>
 
       {error ? <Alert tone="danger">{error}</Alert> : null}
@@ -190,6 +193,22 @@ export function DashboardView() {
             Net cash outflow {formatSatang(report.netCashOutflow)} = gross expenses − reimbursements · {txCount} transaction{txCount === 1 ? "" : "s"}
           </p>
 
+          {balance ? (
+            <Card>
+              <h2 className="mb-1 font-medium">Account balance</h2>
+              <p className="mb-3 text-xs text-muted">
+                Read from the running balance printed on your statements. Opening + net cash flow (money in − money out) = closing, so it matches your real bank account even when
+                the account already held money before your first import.
+              </p>
+              <div className="grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">
+                <Mini label="Opening balance" value={balance.openingSatang} />
+                <Mini label="Money in" value={cash?.moneyIn ?? 0} />
+                <Mini label="Money out" value={cash?.moneyOut ?? 0} />
+                <Mini label="Closing balance" value={balance.closingSatang} />
+              </div>
+            </Card>
+          ) : null}
+
           {cash ? (
             <Card>
               <h2 className="mb-1 font-medium">Cash movement</h2>
@@ -215,9 +234,9 @@ export function DashboardView() {
             </Card>
           ) : null}
 
-          {month ? <MonthlyCommitmentsCard year={year} month={month} /> : null}
+          {custom ? null : <MonthlyCommitmentsCard year={year} month={month} />}
 
-          <SavingsCard year={year} month={month} incomeSatang={report?.grossIncome ?? 0} />
+          <SavingsCard range={range} label={periodLabel} incomeSatang={report?.grossIncome ?? 0} />
 
           {rows.length === 0 ? (
             <EmptyState title="No transactions in this period" description="Import a statement or pick another month." />

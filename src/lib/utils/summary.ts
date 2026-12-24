@@ -1,6 +1,6 @@
 import type { Category, TransactionType } from "@/types";
 import { numericToSatang } from "./money";
-import { pad2 } from "./date";
+import { cycleMonthOf, pad2 } from "./date";
 
 export interface SummaryTransaction {
   transaction_date: string;
@@ -82,7 +82,7 @@ export interface MonthlyTrendPoint {
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** Income and expenses for each month (1-12) of the given year. */
-export function monthlyTrend(transactions: SummaryTransaction[], year: number): MonthlyTrendPoint[] {
+export function monthlyTrend(transactions: SummaryTransaction[], year: number, startDay = 1): MonthlyTrendPoint[] {
   const points: MonthlyTrendPoint[] = MONTH_LABELS.map((label, i) => ({
     month: i + 1,
     label,
@@ -90,7 +90,7 @@ export function monthlyTrend(transactions: SummaryTransaction[], year: number): 
     expenseSatang: 0,
   }));
   for (const t of transactions) {
-    const [y, m] = t.transaction_date.split("-").map(Number);
+    const { year: y, month: m } = cycleMonthOf(t.transaction_date, startDay);
     if (y !== year || m < 1 || m > 12) continue;
     const amount = numericToSatang(t.amount);
     if (t.transaction_type === "INCOME") points[m - 1].incomeSatang += amount;

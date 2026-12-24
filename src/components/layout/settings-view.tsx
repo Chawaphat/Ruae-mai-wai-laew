@@ -2,20 +2,24 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Alert, Button, Card, Field, Input, PageHeader } from "@/components/ui";
+import { Alert, Button, Card, Field, Input, PageHeader, Select } from "@/components/ui";
 import { useUser } from "@/hooks/use-user-id";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import { getProfile, updateDisplayName } from "@/lib/db/profile";
+import { getProfile, updateCycleStartDay, updateDisplayName } from "@/lib/db/profile";
 
 export function SettingsView() {
   const router = useRouter();
   const user = useUser();
   const [name, setName] = useState("");
+  const [startDay, setStartDay] = useState(25);
   const [message, setMessage] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
 
   useEffect(() => {
     getProfile(getSupabaseBrowserClient())
-      .then((p) => setName(p?.display_name ?? ""))
+      .then((p) => {
+        setName(p?.display_name ?? "");
+        setStartDay(p?.cycle_start_day ?? 25);
+      })
       .catch((e) => setMessage({ tone: "danger", text: e.message }));
   }, []);
 
@@ -27,6 +31,7 @@ export function SettingsView() {
     }
     try {
       await updateDisplayName(getSupabaseBrowserClient(), user.id, name);
+      await updateCycleStartDay(getSupabaseBrowserClient(), user.id, startDay);
       setMessage({ tone: "success", text: "Saved." });
     } catch (e) {
       setMessage({ tone: "danger", text: e instanceof Error ? e.message : "Could not save." });
@@ -50,6 +55,18 @@ export function SettingsView() {
           </Field>
           <Field label="Display name" htmlFor="display-name">
             <Input id="display-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+          </Field>
+          <Field label="Month starts on day" htmlFor="cycle-start-day">
+            <Select id="cycle-start-day" value={startDay} onChange={(e) => setStartDay(Number(e.target.value))}>
+              {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
+                <option key={d} value={d}>
+                  {d === 1 ? "1 (calendar month)" : d}
+                </option>
+              ))}
+            </Select>
+            <p className="mt-1 text-xs text-muted">
+              With day 25, January covers 25 Dec to 24 Jan, so a salary paid at month-end counts toward the month you spend it in.
+            </p>
           </Field>
           {message ? <Alert tone={message.tone}>{message.text}</Alert> : null}
           <Button onClick={save} disabled={!user}>

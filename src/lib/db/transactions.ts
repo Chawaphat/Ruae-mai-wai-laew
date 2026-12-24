@@ -1,16 +1,17 @@
 import type { AppSupabaseClient } from "@/lib/supabase/client";
 import type { TransactionRow, TransactionType } from "@/types";
 import { DbError } from "./categories";
-import { monthRange, yearRange } from "@/lib/utils/date";
+import type { DateRange } from "@/lib/utils/date";
+import { numericToSatang } from "@/lib/utils/money";
+import { closingBalance, openingBalance, type BalanceRow } from "@/lib/utils/account-balance";
 
 const PAGE = 1000;
 
 export type HiddenTreatment = "PASS_THROUGH" | "TRANSFER" | "REIMBURSEMENT";
 
 export interface TransactionFilters {
-  year: number;
-  /** 1-12, or null for the whole year */
-  month: number | null;
+  /** from is inclusive, to is exclusive. */
+  range: DateRange;
   type: TransactionType | null;
   /** Category ids, plus "none" for uncategorized. Empty means all. */
   categoryIds: string[];
@@ -30,11 +31,6 @@ export interface TransactionQuery extends TransactionFilters {
   pageSize: number;
 }
 
-/** from is inclusive, to is exclusive. */
-function dateRange(year: number, month: number | null) {
-  return month ? monthRange(year, month) : yearRange(year);
-}
-
 /** Escapes characters that are special in PostgREST ilike patterns. */
 export function escapeLike(text: string): string {
   return text.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -50,7 +46,7 @@ export async function queryTransactions(
   supabase: AppSupabaseClient,
   q: TransactionQuery,
 ): Promise<{ rows: TransactionRow[]; total: number }> {
-  const { from, to } = dateRange(q.year, q.month);
+  const { from, to } = q.range;
   let query = supabase
     .from("transaction_list")
     .select("*", { count: "exact" })
@@ -106,10 +102,9 @@ export interface SummaryRow {
 /** Loads all rows in a period, paging past the API's 1000-row limit. */
 export async function fetchSummaryRows(
   supabase: AppSupabaseClient,
-  year: number,
-  month: number | null,
+  range: DateRange,
 ): Promise<SummaryRow[]> {
-  const { from, to } = dateRange(year, month);
+  const { from, to } = range;
   const all: SummaryRow[] = [];
   for (let offset = 0; ; offset += PAGE) {
     const { data, error } = await supabase
@@ -231,4 +226,37 @@ export async function fetchExistingInRange(
     if (data.length < PAGE) break;
   }
   return out;
+}
+
+export interface AccountBalance {
+  /** Statement balance before the first transaction of the period. */
+  openingSatang: number;
+  /** Statement balance after the last transaction of the period. */
+  closingSatang: number;
+}
+
+/** Reads the bank's own running balance at both ends of a period; null when the period has no rows with a balance. */
+export async function fetchAccountBalance(supabase: AppSupabaseClient, range: DateRange): Promise<AccountBalance | null> {
+  const { from, to } = range;
+  async function edge(ascending: boolean): Promise<BalanceRow[]> {
+    const { data, error } = await supabase
+      .from("transactions")
+      .select("transaction_date, transaction_time, transaction_type, amount, balance")
+      .gte("transaction_date", from)
+      .lt("transaction_date", to)
+      .not("balance", "is", null)
+      .order("transaction_date", { ascending })
+      .order("transaction_time", { ascending, nullsFirst: ascending })
+      .limit(100);
+    if (error) throw new DbError("Could not load the account balance.", error.code);
+    const head = data[0];
+    if (!head) return [];
+    return data
+      .filter((r) => r.transaction_date === head.transaction_date && r.transaction_time === head.transaction_time)
+      .map((r) => ({ transaction_type: r.transaction_type, amountSatang: numericToSatang(r.amount), balanceSatang: numericToSatang(r.balance as number) }));
+  }
+  const [first, last] = await Promise.all([edge(true), edge(false)]);
+  const opening = openingBalance(first);
+  const closing = closingBalance(last);
+  return opening === null || closing === null ? null : { openingSatang: opening, closingSatang: closing };
 }

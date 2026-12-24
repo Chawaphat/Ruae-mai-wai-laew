@@ -126,6 +126,7 @@ export function ReviewTable({ merchantNames, rows, categories, errors, mismatche
                       value={row.description}
                       onChange={(e) => patch(row.id, { description: e.target.value })}
                     />
+                    {row.note ? <p className="px-1 text-xs text-muted">Note: {row.note}</p> : null}
                     {rowErrors?.map((m) => (
                       <p key={m} role="alert" className="text-xs text-danger">
                         {m}

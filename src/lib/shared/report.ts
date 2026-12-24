@@ -1,3 +1,4 @@
+import { cycleMonthOf } from "@/lib/utils/date";
 import { numericToSatang } from "@/lib/utils/money";
 import type { SummaryTransaction } from "@/lib/utils/summary";
 import type { TransactionType } from "@/types";
@@ -83,10 +84,10 @@ export function toChartRows(rows: ReportRow[], view: ReportView): SummaryTransac
 }
 
 /** Repayments grouped by calendar month (1-12) of the repayment date, for the given year. */
-export function reimbursementsByMonth(settlements: Array<{ amount: number | string; settled_on: string }>, year: number): number[] {
+export function reimbursementsByMonth(settlements: Array<{ amount: number | string; settled_on: string }>, year: number, startDay = 1): number[] {
   const months = Array<number>(12).fill(0);
   for (const s of settlements) {
-    const [y, m] = s.settled_on.split("-").map(Number);
+    const { year: y, month: m } = cycleMonthOf(s.settled_on, startDay);
     if (y === year && m >= 1 && m <= 12) months[m - 1] += numericToSatang(s.amount);
   }
   return months;

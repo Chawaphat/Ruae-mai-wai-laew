@@ -2,7 +2,7 @@ import type { AppSupabaseClient } from "@/lib/supabase/client";
 import type { Json } from "@/types/database.types";
 import type { TransactionRow } from "@/types";
 import { numericToSatang, satangToDecimalString } from "@/lib/utils/money";
-import { monthRange, yearRange } from "@/lib/utils/date";
+import type { DateRange } from "@/lib/utils/date";
 import type { ReportRow } from "@/lib/shared/report";
 import { DbError } from "./categories";
 import { listPlanPayments, listRecurringPlans } from "./recurring";
@@ -80,9 +80,6 @@ export function friendly(error: { code?: string; message?: string }, fallback: s
   return new DbError(fallback, error.code);
 }
 
-function dateRange(year: number, month: number | null) {
-  return month ? monthRange(year, month) : yearRange(year);
-}
 
 // ----------------------------------------------------------------- contacts
 export async function listContacts(supabase: AppSupabaseClient): Promise<Contact[]> {
@@ -361,8 +358,8 @@ export async function listOpenSplits(supabase: AppSupabaseClient): Promise<OpenS
 }
 
 // ------------------------------------------------------------------ reporting
-export async function fetchReportRows(supabase: AppSupabaseClient, year: number, month: number | null): Promise<ReportRow[]> {
-  const { from, to } = dateRange(year, month);
+export async function fetchReportRows(supabase: AppSupabaseClient, range: DateRange): Promise<ReportRow[]> {
+  const { from, to } = range;
   const all: ReportRow[] = [];
   for (let offset = 0; ; offset += PAGE) {
     const { data, error } = await supabase
@@ -387,8 +384,8 @@ export async function fetchReportRows(supabase: AppSupabaseClient, year: number,
  * (not the day it was paid), e.g. a bill paid on 30 Dec for January. Only the parts in the plan's
  * category move; the other category slices stay on the payment date. If one transaction is linked to several months, it keeps its payment date.
  */
-export async function fetchReportRowsByPlanMonth(supabase: AppSupabaseClient, year: number, month: number | null): Promise<ReportRow[]> {
-  const { from, to } = dateRange(year, month);
+export async function fetchReportRowsByPlanMonth(supabase: AppSupabaseClient, range: DateRange): Promise<ReportRow[]> {
+  const { from, to } = range;
   const [payments, plans] = await Promise.all([listPlanPayments(supabase), listRecurringPlans(supabase)]);
   const planCategory = new Map(plans.map((p) => [p.id, p.categoryId]));
   const txCategories = new Map<string, Set<string | null>>();
@@ -398,7 +395,7 @@ export async function fetchReportRowsByPlanMonth(supabase: AppSupabaseClient, ye
   const shifted = new Map<string, string>();
   for (const [id, set] of periods) if (set.size === 1) shifted.set(id, [...set][0]);
 
-  const rows = await fetchReportRows(supabase, year, month);
+  const rows = await fetchReportRows(supabase, range);
   const movedIn = [...shifted].filter(([, period]) => period >= from && period < to).map(([id]) => id);
   for (let i = 0; i < movedIn.length; i += 100) {
     const { data, error } = await supabase
@@ -422,10 +419,9 @@ export async function fetchReportRowsByPlanMonth(supabase: AppSupabaseClient, ye
 
 export async function fetchSettlements(
   supabase: AppSupabaseClient,
-  year: number,
-  month: number | null,
+  range: DateRange,
 ): Promise<Array<{ amount: number; settled_on: string }>> {
-  const { from, to } = dateRange(year, month);
+  const { from, to } = range;
   const all: Array<{ amount: number; settled_on: string }> = [];
   for (let offset = 0; ; offset += PAGE) {
     const { data, error } = await supabase

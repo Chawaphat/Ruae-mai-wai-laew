@@ -5,18 +5,18 @@ import Link from "next/link";
 import { Card } from "@/components/ui";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { listSavingsAccounts, savingsFlows, type SavingsAccount, type SavingsFlow } from "@/lib/db/savings";
-import { formatMonth } from "@/lib/utils/date";
+import type { DateRange } from "@/lib/utils/date";
 import { formatSatang } from "@/lib/utils/money";
 
 /** Savings are shown apart from spending: what went into (and came out of) each account in the period. */
-export function SavingsCard({ year, month, incomeSatang }: { year: number; month: number | null; incomeSatang: number }) {
+export function SavingsCard({ range, label, incomeSatang }: { range: DateRange; label: string; incomeSatang: number }) {
   const [accounts, setAccounts] = useState<SavingsAccount[] | null>(null);
   const [flows, setFlows] = useState<SavingsFlow[]>([]);
 
   useEffect(() => {
     let active = true;
     const supabase = getSupabaseBrowserClient();
-    Promise.all([listSavingsAccounts(supabase), savingsFlows(supabase, year, month)])
+    Promise.all([listSavingsAccounts(supabase), savingsFlows(supabase, range)])
       .then(([a, f]) => {
         if (!active) return;
         setAccounts(a.filter((x) => !x.is_archived));
@@ -26,7 +26,7 @@ export function SavingsCard({ year, month, incomeSatang }: { year: number; month
     return () => {
       active = false;
     };
-  }, [year, month]);
+  }, [range]);
 
   const rows = useMemo(
     () => (accounts ?? []).map((a) => ({ account: a, flow: flows.find((f) => f.accountId === a.id) ?? { accountId: a.id, depositedSatang: 0, withdrawnSatang: 0 } })),
@@ -46,7 +46,7 @@ export function SavingsCard({ year, month, incomeSatang }: { year: number; month
           Manage savings
         </Link>
       </div>
-      <p className="mb-3 text-xs text-muted">Money moved to or from your savings accounts in {month ? formatMonth(year, month) : year}. It is not counted as spending.</p>
+      <p className="mb-3 text-xs text-muted">Money moved to or from your savings accounts in {label}. It is not counted as spending.</p>
       <div className="grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">
         <div>
           <div className="text-xs text-muted">Saved</div>

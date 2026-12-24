@@ -65,3 +65,20 @@ describe("SCB parser (synthetic fixture)", () => {
     expect(() => parseStatement(other)).toThrow(UnsupportedStatementError);
   });
 });
+
+import { splitDescriptionAndNote } from "./scb-parser";
+
+describe("splitDescriptionAndNote", () => {
+  it("drops the DESC prefix and an empty note", () => {
+    expect(splitDescriptionAndNote("DESC : รับโอนจาก KBANK x5454 นาย เมธาวัฒน์ พรหม NOTE : -")).toEqual({
+      description: "รับโอนจาก KBANK x5454 นาย เมธาวัฒน์ พรหม",
+      note: null,
+    });
+  });
+  it("keeps a real note separately", () => {
+    expect(splitDescriptionAndNote("DESC : จ่ายบิล SWENSENS (THAI) NOTE : ไอติม")).toEqual({ description: "จ่ายบิล SWENSENS (THAI)", note: "ไอติม" });
+  });
+  it("leaves older statement descriptions untouched", () => {
+    expect(splitDescriptionAndNote("จ่ายบิล SWENSENS (THAI)")).toEqual({ description: "จ่ายบิล SWENSENS (THAI)", note: null });
+  });
+});

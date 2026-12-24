@@ -16,7 +16,7 @@ describe("import payload and duplicate handling", () => {
     const payload = buildImportPayload(meta, rows);
     expect(payload.p_import).toMatchObject({ file_hash: "abc", statement_period_start: "2026-11-01" });
     expect(payload.p_transactions).toEqual([
-      { transaction_date: "2026-11-05", transaction_time: "10:00", description: "Coffee", transaction_type: "EXPENSE", amount: "100.50", balance: "899.50", category_id: null },
+      { transaction_date: "2026-11-05", transaction_time: "10:00", description: "Coffee", note: null, transaction_type: "EXPENSE", amount: "100.50", balance: "899.50", category_id: null },
     ]);
   });
   it("returns the new import id on success", async () => {

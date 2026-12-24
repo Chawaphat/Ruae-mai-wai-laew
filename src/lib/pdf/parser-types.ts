@@ -31,6 +31,8 @@ export interface ParsedStatementTransaction {
   time: string | null;
   /** Original description exactly as printed (wrapped lines joined with one space). */
   description: string;
+  /** Free-text note printed with the description by some statement formats, or null. */
+  note: string | null;
   type: StatementTransactionType;
   /** Always positive, in satang. */
   amountSatang: number;

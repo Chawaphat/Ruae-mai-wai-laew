@@ -111,6 +111,7 @@ export type Database = {
       profiles: {
         Row: {
           created_at: string
+          cycle_start_day: number
           display_name: string | null
           id: string
           updated_at: string
@@ -118,12 +119,14 @@ export type Database = {
         ComputedFields: never
         Insert: {
           created_at?: string
+          cycle_start_day?: number
           display_name?: string | null
           id: string
           updated_at?: string
         }
         Update: {
           created_at?: string
+          cycle_start_day?: number
           display_name?: string | null
           id?: string
           updated_at?: string
@@ -177,6 +180,7 @@ export type Database = {
           id: string
           import_id: string
           merchant_id: string | null
+          note: string | null
           transaction_date: string
           transaction_time: string | null
           transaction_type: string
@@ -193,6 +197,7 @@ export type Database = {
           id?: string
           import_id: string
           merchant_id?: string | null
+          note?: string | null
           transaction_date: string
           transaction_time?: string | null
           transaction_type: string
@@ -208,6 +213,7 @@ export type Database = {
           id?: string
           import_id?: string
           merchant_id?: string | null
+          note?: string | null
           transaction_date?: string
           transaction_time?: string | null
           transaction_type?: string
@@ -523,12 +529,14 @@ export type Database = {
           description: string | null
           contact_id: string | null
           contact_name: string | null
+          merchant_name: string | null
           has_pass_through: boolean | null
           has_transfer: boolean | null
           is_fully_reimbursed: boolean | null
           id: string | null
           import_id: string | null
           merchant_id: string | null
+          note: string | null
           transaction_date: string | null
           transaction_time: string | null
           transaction_type: string | null

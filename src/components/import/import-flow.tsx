@@ -112,6 +112,7 @@ export function ImportFlow() {
           date: t.date,
           time: t.time,
           description: t.description,
+          note: t.note,
           type: t.type,
           amountSatang: t.amountSatang,
           balanceSatang: t.balanceSatang,

@@ -45,6 +45,7 @@ export function buildImportPayload(meta: ImportMeta, rows: ReviewTransaction[]):
       transaction_date: r.date,
       transaction_time: r.time,
       description: r.description.trim(),
+      note: r.note?.trim() || null,
       transaction_type: r.type,
       amount: satangToDecimalString(r.amountSatang),
       balance: r.balanceSatang === null ? null : satangToDecimalString(r.balanceSatang),

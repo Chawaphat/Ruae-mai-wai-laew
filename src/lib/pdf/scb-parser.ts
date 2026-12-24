@@ -282,6 +282,7 @@ function parsePage(page: PdfPageText, period: PeriodInfo | null, lines: Line[], 
       date: iso,
       time,
       description: descriptionParts.join(" ").replace(/\s+/g, " ").trim(),
+      note: null,
       type: debit !== null ? "EXPENSE" : "INCOME",
       amountSatang: amount,
       balanceSatang: balance,
@@ -292,7 +293,19 @@ function parsePage(page: PdfPageText, period: PeriodInfo | null, lines: Line[], 
     result.transactions.push(transaction);
     previous = transaction;
   }
+  for (const t of result.transactions) Object.assign(t, splitDescriptionAndNote(t.description));
   return result;
+}
+
+/**
+ * Newer statements print "DESC : <description> NOTE : <note>" (a note of "-" means none).
+ * Only the description is used for merchant matching, so the note is kept separately.
+ */
+export function splitDescriptionAndNote(text: string): { description: string; note: string | null } {
+  const m = /^DESC\s*:\s*([\s\S]*?)\s*(?:NOTE\s*:\s*([\s\S]*))?$/.exec(text);
+  if (!m) return { description: text, note: null };
+  const note = (m[2] ?? "").trim();
+  return { description: m[1].trim(), note: note === "" || /^[-–]+$/.test(note) ? null : note };
 }
 
 function extractHeader(pdf: ExtractedPdf): Pick<ParsedStatement, "accountHolderName" | "accountNumber"> & { period: PeriodInfo | null } {

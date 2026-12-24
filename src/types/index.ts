@@ -10,6 +10,7 @@ export type TransactionRow = Omit<Tables<"transactions">, "transaction_type"> & 
   transaction_type: TransactionType;
   /** Only present on rows read from the transaction_list view. */
   contact_name?: string | null;
+  merchant_name?: string | null;
 };
 
 /** A recurring merchant (>= 2 transactions) from the merchant_summaries view. */
@@ -39,6 +40,7 @@ export interface ReviewTransaction {
   /** HH:MM or null */
   time: string | null;
   description: string;
+  note?: string | null;
   type: TransactionType;
   /** Integer satang, always > 0 */
   amountSatang: number;

@@ -1,6 +1,6 @@
 import type { AppSupabaseClient } from "@/lib/supabase/client";
 import { numericToSatang, satangToDecimalString } from "@/lib/utils/money";
-import { monthRange, yearRange } from "@/lib/utils/date";
+import type { DateRange } from "@/lib/utils/date";
 import { remainingSatang } from "@/lib/treatment/allocations";
 import { DbError } from "./categories";
 import { activeDrafts, createTreatment, linkTransaction, setTreatmentAcknowledged, sharedCommittedSatang } from "./treatments";
@@ -70,14 +70,17 @@ export async function listSavingsBalances(supabase: AppSupabaseClient, accountId
   return data.map((b) => ({ id: b.id, as_of: b.as_of, balanceSatang: numericToSatang(b.balance) }));
 }
 
-/** Records (or replaces) the real balance on a date. */
+/**
+ * Records (or replaces) the real balance on a date. Not an upsert: ON CONFLICT DO UPDATE would also
+ * write user_id/account_id, which clients may not update, so the statement is rejected.
+ */
 export async function saveSavingsBalance(supabase: AppSupabaseClient, accountId: string, asOf: string, balanceSatang: number): Promise<void> {
-  const { error } = await supabase
-    .from("savings_balances")
-    .upsert(
-      { user_id: await currentUserId(supabase), account_id: accountId, as_of: asOf, balance: Number(satangToDecimalString(balanceSatang)) },
-      { onConflict: "account_id,as_of" },
-    );
+  const balance = Number(satangToDecimalString(balanceSatang));
+  const { data: existing, error: findError } = await supabase.from("savings_balances").select("id").eq("account_id", accountId).eq("as_of", asOf).maybeSingle();
+  if (findError) fail(findError, "Could not save the balance.");
+  const { error } = existing
+    ? await supabase.from("savings_balances").update({ balance }).eq("id", existing.id)
+    : await supabase.from("savings_balances").insert({ user_id: await currentUserId(supabase), account_id: accountId, as_of: asOf, balance });
   if (error) fail(error, "Could not save the balance.");
 }
 
@@ -120,12 +123,12 @@ export interface SavingsFlow {
 }
 
 /** Deposits and withdrawals per savings account in a period (by transaction date). */
-export async function savingsFlows(supabase: AppSupabaseClient, year: number, month: number | null): Promise<SavingsFlow[]> {
+export async function savingsFlows(supabase: AppSupabaseClient, range: DateRange): Promise<SavingsFlow[]> {
   const { data: treatments, error } = await supabase.from("treatments").select("id, savings_account_id").not("savings_account_id", "is", null);
   if (error) throw new DbError("Could not load savings.", error.code);
   const accountOf = new Map(treatments.map((t) => [t.id, t.savings_account_id as string]));
   if (accountOf.size === 0) return [];
-  const { from, to } = month ? monthRange(year, month) : yearRange(year);
+  const { from, to } = range;
   const { data, error: flowError } = await supabase
     .from("treatment_allocation_report")
     .select("treatment_id, transaction_type, amount")

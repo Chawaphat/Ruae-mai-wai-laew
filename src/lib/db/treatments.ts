@@ -1,7 +1,7 @@
 import type { AppSupabaseClient } from "@/lib/supabase/client";
 import type { Json } from "@/types/database.types";
 import { numericToSatang, satangToDecimalString } from "@/lib/utils/money";
-import { monthRange, yearRange } from "@/lib/utils/date";
+import type { DateRange } from "@/lib/utils/date";
 import { toRpcPayload, type DraftAllocation } from "@/lib/treatment/allocations";
 import type { AllocationReportRow } from "@/lib/treatment/cash-movement";
 import type { TreatmentKind, TreatmentStatus } from "@/lib/treatment/status";
@@ -277,10 +277,9 @@ export async function listAssignableTransactions(supabase: AppSupabaseClient, se
 
 export async function fetchAllocationReport(
   supabase: AppSupabaseClient,
-  year: number,
-  month: number | null,
+  range: DateRange,
 ): Promise<AllocationReportRow[]> {
-  const { from, to } = month ? monthRange(year, month) : yearRange(year);
+  const { from, to } = range;
   const all: AllocationReportRow[] = [];
   for (let offset = 0; ; offset += PAGE) {
     const { data, error } = await supabase

@@ -114,6 +114,7 @@ describe("splitNewTransactions", () => {
     date,
     time: "10:00",
     description: id,
+    note: null,
     type: "EXPENSE" as const,
     amountSatang,
     balanceSatang,

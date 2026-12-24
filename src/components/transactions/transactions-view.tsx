@@ -8,6 +8,7 @@ import { Alert, Button, Card, EmptyState, Input, PageHeader, Select, Spinner } f
 import { CategoryChips } from "@/components/categories/category-chips";
 import { PeriodSelector } from "@/components/ui/period-selector";
 import { useCategories } from "@/hooks/use-categories";
+import { usePeriod } from "@/hooks/use-period";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { addManualTransaction, deleteTransaction, queryTransactions, updateTransaction, updateTransactionCategory, type HiddenTreatment, type SortField } from "@/lib/db/transactions";
 import { TransactionToolsDialog, type ToolTab } from "@/components/transactions/transaction-tools-dialog";
@@ -33,10 +34,8 @@ const HIDE_OPTIONS: Array<{ id: HiddenTreatment; label: string }> = [
 ];
 
 export function TransactionsView() {
-  const now = new Date();
   const { categories } = useCategories();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState<number | null>(now.getMonth() + 1);
+  const { year, setYear, month, setMonth, custom, setCustom, range, ready, rangeLabel } = usePeriod();
   const [type, setType] = useState<TransactionType | "">("");
   const [categoryIds, setCategoryIds] = useState<string[]>([]);
   const [hideTreatment, setHideTreatment] = useState<HiddenTreatment[]>([]);
@@ -79,11 +78,11 @@ export function TransactionsView() {
 
   useEffect(() => {
     let active = true;
+    if (!ready) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true);
     queryTransactions(getSupabaseBrowserClient(), {
-      year,
-      month,
+      range,
       type: type || null,
       categoryIds,
       hideTreatments: hideTreatment,
@@ -119,7 +118,7 @@ export function TransactionsView() {
     return () => {
       active = false;
     };
-  }, [year, month, type, categoryIds, hideTreatment, search, contactId, sortField, ascending, page, version]);
+  }, [range, ready, type, categoryIds, hideTreatment, search, contactId, sortField, ascending, page, version]);
 
   useEffect(() => {
     listLinkedContacts(getSupabaseBrowserClient()).then((c) => setContacts(c.filter((x) => !x.is_archived)), () => {});
@@ -203,9 +202,16 @@ export function TransactionsView() {
           <PeriodSelector
             year={year}
             month={month}
+            custom={custom}
+            rangeLabel={rangeLabel}
+            onCustomChange={(r) => {
+              setCustom(r);
+              setPage(1);
+            }}
             onChange={(y, m) => {
               setYear(y);
               setMonth(m);
+              setCustom(null);
               setPage(1);
             }}
           />
@@ -396,9 +402,9 @@ export function TransactionsView() {
                   </td>
                   <td className="order-3 col-span-2 mt-1 md:table-cell md:px-3 md:py-2">
                     <div>
-                      {t.contact_name ? (
+                      {t.contact_name || t.merchant_name ? (
                         <span title={t.description} className="font-medium">
-                          {t.contact_name}
+                          {t.contact_name ?? t.merchant_name}
                         </span>
                       ) : (
                         t.description
@@ -445,6 +451,7 @@ export function TransactionsView() {
                         </span>
                       ) : null}
                     </div>
+                    {t.note ? <p className="text-xs text-muted">Note: {t.note}</p> : null}
                     {t.transaction_type === "INCOME" && (linked.get(t.id) ?? 0) >= numericToSatang(t.amount) ? (
                       <p className="mt-1.5 text-xs text-muted">Fully linked to shared expenses, so no category is needed.</p>
                     ) : (
